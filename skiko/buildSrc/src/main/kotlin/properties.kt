@@ -94,8 +94,8 @@ enum class SkiaBuildType(
         id = "Release",
         flags = arrayOf("-DNDEBUG"),
         clangFlags = arrayOf("-std=c++2a", "-O3"),
-        winCompilerFlags = arrayOf("/O2", "/std:c++20"),
-        winLinkerFlags = arrayOf("/DEBUG"),
+        winCompilerFlags = arrayOf("/O2", "/Zc:inline", "/std:c++20"),
+        winLinkerFlags = arrayOf("/DEBUG", "/OPT:ICF"),
     );
     override fun toString() = id
 }
@@ -124,10 +124,10 @@ fun targetId(os: OS, arch: Arch) = "${os.id}-${arch.id}"
 val jdkHome = System.getProperty("java.home") ?: error("'java.home' is null")
 
 val Project.skikoKotlinLanguageVersion: KotlinVersion
-    get() = KotlinVersion.fromVersion(providers.gradleProperty("skiko.kotlin.language.version").getOrElse("2.2"))
+    get() = KotlinVersion.fromVersion(providers.gradleProperty(SkikoGradleProperties.KOTLIN_LANGUAGE_VERSION).get())
 
 val Project.skikoKotlinApiVersion: KotlinVersion
-    get() = KotlinVersion.fromVersion(providers.gradleProperty("skiko.kotlin.api.version").getOrElse("2.2"))
+    get() = KotlinVersion.fromVersion(providers.gradleProperty(SkikoGradleProperties.KOTLIN_API_VERSION).get())
 
 class SkikoProperties(private val myProject: Project) {
     private val winuiRelease = if (myProject.rootProject.findProperty("skiko.winui.enabled") == "true") {
@@ -137,12 +137,12 @@ class SkikoProperties(private val myProject: Project) {
     val isTeamcityCIBuild: Boolean
         get() = myProject.hasProperty("teamcity")
 
-    val planeDeployVersion: String = winuiRelease?.version ?: myProject.property("deploy.version") as String
+    val baseDeployVersion: String = winuiRelease?.version ?: myProject.property("deploy.version") as String
 
     val deployVersion: String
         get() {
             val main = winuiRelease?.buildVersion(myProject.rootProject)
-                ?: if (isRelease) planeDeployVersion else "$planeDeployVersion-SNAPSHOT"
+                ?: if (isRelease) baseDeployVersion else "$baseDeployVersion-SNAPSHOT"
             var metadata = if (buildType == SkiaBuildType.DEBUG) "+debug" else ""
             metadata += if (isWasmBuildWithProfiling) "+profiling" else ""
             return main + metadata
@@ -168,6 +168,9 @@ class SkikoProperties(private val myProject: Project) {
 
     val releaseGithubCommit: String
         get() = (myProject.property("release.github.commit") as String)
+
+    val releaseGithubPrerelease: Boolean
+        get() = myProject.findProperty("release.github.prerelease") == "true"
 
     val visualStudioBuildToolsDir: File?
         get() = System.getenv()["SKIKO_VSBT_PATH"]?.let { File(it) }?.takeIf { it.isDirectory }
@@ -269,6 +272,8 @@ class SkikoProperties(private val myProject: Project) {
 }
 
 object SkikoGradleProperties {
+    const val KOTLIN_LANGUAGE_VERSION = "skiko.kotlin.language.version"
+    const val KOTLIN_API_VERSION = "skiko.kotlin.api.version"
     const val NATIVE_WINDOWS = "skiko.native.windows.enabled"
     const val AWT_ENABLED = "skiko.awt.enabled"
     const val WASM_ENABLED = "skiko.wasm.enabled"
@@ -295,12 +300,11 @@ class SkikoArtifacts(
     val commonArtifactId = artifactIdPrefix
     val jvmArtifactId = "$artifactIdPrefix-awt"
     val jvmRuntimeArtifactId = "$artifactIdPrefix-awt-runtime"
+    val jvmRuntimeAllArtifactId = "$jvmRuntimeArtifactId-all"
     // an artifact (klib) for k/js targets
     val jsArtifactId = "$artifactIdPrefix-js"
     // an artifact (klib) for k/wasm targets
     val wasmArtifactId = "$artifactIdPrefix-wasm-js"
-    // an artifact with skiko.wasm and supporting js code - jar
-    val jsWasmArtifactId = "$artifactIdPrefix-js-wasm-runtime"
     fun jvmRuntimeArtifactIdFor(os: OS, arch: Arch) =
         if (os == OS.Android)
             "$artifactIdPrefix-android-runtime-${arch.id}"

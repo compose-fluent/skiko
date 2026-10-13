@@ -274,7 +274,7 @@ extensions.configure<KotlinMultiplatformExtension>("kotlin") {
             compileTaskProvider.configure {
                 compilerOptions.jvmTarget.set(JvmTarget.fromTarget(winuiJvmTarget.get()))
                 if (isMainCompilation) {
-                    // Match Skiko 0.150.1's JVM names for internal accessors referenced by inline API.
+                    // Match upstream Skiko's JVM names for internal accessors referenced by inline API.
                     compilerOptions.moduleName.set("skiko")
                 }
             }

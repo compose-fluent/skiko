@@ -410,12 +410,13 @@ fun skikoWinuiMainSkiaLibs(skiaLibDir: File): List<File> = listOf(
     "wuffs.lib",
     "zlib.lib",
     "d3d12allocator.lib",
+    // Skia m153 uses Chromium raw_ptr in SkSL on Windows, as in the upstream JVM build.
+    // Do not link allocator_shim: it replaces global malloc.
+    "raw_ptr.lib",
+    "allocator_core.lib",
+    "allocator_base.lib",
     "bentleyottmann.lib",
     "spirv_cross.lib",
-    // Skiko 0.150.1 still includes Skottie in its core API and native binary.
-    "skottie.lib",
-    "sksg.lib",
-    "jsonreader.lib",
 ).map { skiaLibDir.resolve(it) }
 
 fun skikoWinuiMainSystemLibs(): List<String> = listOf(

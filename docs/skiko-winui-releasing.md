@@ -1,37 +1,30 @@
 # Releasing skiko-winui
 
-`skiko-winui-release.properties` is the committed source of the next release's
-version and upstream identity. This branch prepares the CMP WinUI 1.12.1 release:
+`skiko-winui-release.properties` pins the next release for CMP 1.13.0-alpha02:
 
 ```properties
-release.version=0.150.1-alpha02
-upstream.version=0.150.1
-upstream.tag=v0.150.1
-upstream.commit=3956e988e6e93eaf1ee985d725049443e7845807
+release.version=0.153.0-alpha01
+upstream.version=0.153.0
+upstream.tag=v0.153.0
+upstream.commit=219af4abf792da15dca1fc859af7b8a3a3ce0755
 kotlinWinRT.release.version=0.1.0
 ```
 
-The branch is `release-0.150.1`. The integration merge starts from the
-official `v0.150.1` tag and imports WinUI changes through `winui_dev`
-commit `863c2e96d54edc61b901a2821a9f40b9bd1d6dd2`, while keeping the upstream
-Skiko API and Skia `m150-1f14f1166a` from `v0.150.1`. Newer upstream renderer,
-Skottie extraction, Graphite, Vulkan, and m151–m154 changes are excluded from
-the source tree. Skottie remains part of the core API and native library, as
-in Skiko 0.150.1. Both `winui-jvm` and `winui-mingw` retain the latest WinUI
-backend contracts, including D3D12 interop and compositor frame scheduling.
+The branch is `release-0.153.0`. It applies the official changes from `v0.150.1`
+to `v0.153.0` on top of `release-0.150.1` commit
+`f16ecf0be58d4c8695459a6db6fe680ece787304`. That branch already contains the
+upstream commit in its ancestry; replaying the source delta restores the exact
+0.153.0 baseline while retaining the WinUI adaptations and canvas-state fix.
+The Skia package is `m153-e63f5d6129`. Both `winui-jvm` and `winui-mingw`
+retain the shared rendering, input, accessibility, and D3D12 contracts.
+Skottie follows upstream's separate module layout and is not linked into the
+WinUI core runtime. Separate WinUI Skottie/Graphite publications are outside
+this five-artifact release.
 
-Kotlin 2.4 and JDK 25 remain required by kotlin-winrt. Kotlin source/API language
-levels remain 2.3/2.2 for the WinUI build. These tooling requirements are
-separate from the Skiko/Skia baseline used by CMP 1.12.1.
-The JVM main compilation explicitly retains module name `skiko`: Kotlin 2.4's
-default module name would change the JVM names of internal accessors used by
-inline API. Public JVM signatures for all 411 Skia classes and companions in
-the official `skiko-awt:0.150.1` jar were compared against this build and match.
-
-The pinned upstream commit is integrated on this branch. The release uses
-stable kotlin-winrt `0.1.0` and the source/runtime checks below.
-The release checks reject an unmerged baseline; resolve and integrate the official
-upstream tag when selecting a different release baseline.
+Kotlin 2.4 and JDK 25 remain required by kotlin-winrt 0.1.0. The WinUI Kotlin
+language/API levels remain 2.3/2.2. These tooling requirements are separate
+from the Skiko/Skia baseline. Validation for older releases below is historical;
+see the 0.153.0 release notes for this branch's validation results.
 
 ## Version and source identity
 
@@ -45,7 +38,7 @@ upstream tag when selecting a different release baseline.
 - The release tag is derived as `skiko-winui/v<release.version>`. The namespace
   separates fork releases from imported upstream tags.
 - Prerelease numbers may use one or more digits, including the selected
-  `0.150.1-alpha02` version and the earlier `0.150.1-alpha1` release.
+  `0.153.0-alpha01` version and the earlier `0.150.1-alpha1` release.
 - Every WinUI POM records `skiko.upstream.version`, `skiko.upstream.tag`, and
   `skiko.upstream.commit`. Release POMs also record the fork release tag in SCM.
 - Windows native libraries and ICU data use the directory produced by
@@ -85,9 +78,9 @@ branch), preserving the fork's changes. `master` and `origin/master` are not
 updated by these commands:
 
 ```powershell
-git switch release-0.150.1
-git fetch --no-tags https://github.com/JetBrains/skiko.git refs/tags/v0.150.1:refs/skiko-winui/upstream/v0.150.1
-git rev-parse 'refs/skiko-winui/upstream/v0.150.1^{commit}'
+git switch release-0.153.0
+git fetch --no-tags https://github.com/JetBrains/skiko.git refs/tags/v0.153.0:refs/skiko-winui/upstream/v0.153.0
+git rev-parse 'refs/skiko-winui/upstream/v0.153.0^{commit}'
 python scripts/skiko_winui_release.py verify --fetch-upstream
 ```
 
@@ -209,9 +202,8 @@ validation. The output under `skiko/build/release/<release.version>/` contains:
 
 Building these artifacts is not a runtime smoke test. Complete the appropriate
 JVM and MinGW runtime checks before publishing and describe any remaining
-limitations in the release notes. The rehearsal's manifest records the current
-SNAPSHOT dependency; its source and artifact checks do not establish that the
-formal kotlin-winrt release is available.
+limitations in the release notes. The rehearsal's manifest records the actual
+packaged kotlin-winrt dependency versions; this branch uses stable 0.1.0.
 
 ## CI and publication
 
@@ -239,10 +231,10 @@ After validation and review, commit the release source and configuration and tag
 that final commit:
 
 ```powershell
-git tag -a skiko-winui/v0.150.1-alpha02 -m 'skiko-winui 0.150.1-alpha02; based on Skiko 0.150.1'
+git tag -a skiko-winui/v0.153.0-alpha01 -m 'skiko-winui 0.153.0-alpha01; based on Skiko 0.153.0'
 python scripts/skiko_winui_release.py verify --fetch-upstream --for-publish
 git branch --show-current
-git push origin refs/tags/skiko-winui/v0.150.1-alpha02:refs/tags/skiko-winui/v0.150.1-alpha02
+git push origin refs/tags/skiko-winui/v0.153.0-alpha01:refs/tags/skiko-winui/v0.153.0-alpha01
 ```
 
 Verify the current branch and explicit destination before pushing. The workflow

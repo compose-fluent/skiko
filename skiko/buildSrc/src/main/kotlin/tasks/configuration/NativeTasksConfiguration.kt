@@ -2,9 +2,11 @@ package tasks.configuration
 
 import Arch
 import CompileSkikoCppTask
+import MergeAppleStaticArchivesTask
 import PatchSkiaSymbolsTask
 import OS
 import SkiaBuildType
+import SkikoModuleKind
 import SkikoProjectContext
 import WriteCInteropDefFile
 import compilerForTarget
@@ -15,9 +17,13 @@ import joinToTitleCamelCase
 import mutableListOfLinkerOptions
 import org.gradle.api.GradleException
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
+import org.gradle.api.attributes.Attribute
+import org.gradle.api.attributes.Usage
 import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.kotlin.dsl.getByName
+import org.gradle.kotlin.dsl.register
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
@@ -28,6 +34,17 @@ import registerSkikoTask
 import symbols.HideSkiaSymbolsTask
 import java.io.File
 import kotlin.collections.plus
+
+private val nativeSymbolSourcesOsAttribute =
+    Attribute.of("org.jetbrains.skiko.nativeSymbolSources.os", String::class.java)
+
+private val nativeSymbolSourcesArchAttribute =
+    Attribute.of("org.jetbrains.skiko.nativeSymbolSources.arch", String::class.java)
+
+private val nativeSymbolSourcesUikitSimAttribute =
+    Attribute.of("org.jetbrains.skiko.nativeSymbolSources.uikitSim", String::class.java)
+
+private const val NATIVE_SYMBOL_SOURCES_USAGE = "skiko-native-symbol-sources"
 
 fun String.withSuffix(isUikitSim: Boolean = false) =
     this + if (isUikitSim) "Sim" else ""
@@ -48,6 +65,56 @@ fun Project.findXcodeSdkRoot(): String {
         println("findXcodeSdkRoot = $sdkPath")
         sdkPath
     } ?: error("gradle property `skiko.ci.xcodehome` is not set")
+}
+
+private fun SkikoProjectContext.configureNativeSymbolSourcesElements(
+    os: OS,
+    arch: Arch,
+    isUikitSim: Boolean,
+    symbolSources: List<String>,
+    builtBy: TaskProvider<*>
+) = with(project) {
+    configurations.create("nativeSymbolSourcesElements${joinToTitleCamelCase(os.idWithSuffix(isUikitSim), arch.id)}") {
+        isCanBeConsumed = true
+        isCanBeResolved = false
+
+        attributes {
+            attribute(nativeSymbolSourcesOsAttribute, os.name)
+            attribute(nativeSymbolSourcesArchAttribute, arch.name)
+            attribute(nativeSymbolSourcesUikitSimAttribute, isUikitSim.toString())
+            attribute(
+                Usage.USAGE_ATTRIBUTE,
+                objects.named(Usage::class.java, NATIVE_SYMBOL_SOURCES_USAGE)
+            )
+        }
+
+        symbolSources.forEach { source ->
+            outgoing.artifact(file(source)) {
+                this.builtBy(builtBy)
+            }
+        }
+    }
+}
+
+fun SkikoProjectContext.nativeSymbolSourcesFor(
+    os: OS,
+    arch: Arch,
+    isUikitSim: Boolean,
+): Configuration = with(project) {
+    configurations.create("nativeSymbolSources${joinToTitleCamelCase(os.idWithSuffix(isUikitSim), arch.id)}") {
+        isCanBeConsumed = false
+        isCanBeResolved = true
+
+        attributes {
+            attribute(nativeSymbolSourcesOsAttribute, os.name)
+            attribute(nativeSymbolSourcesArchAttribute, arch.name)
+            attribute(nativeSymbolSourcesUikitSimAttribute, isUikitSim.toString())
+            attribute(
+                Usage.USAGE_ATTRIBUTE,
+                objects.named(Usage::class.java, NATIVE_SYMBOL_SOURCES_USAGE)
+            )
+        }
+    }
 }
 
 fun SkikoProjectContext.compileNativeBridgesTask(
@@ -161,6 +228,11 @@ fun SkikoProjectContext.compileNativeBridgesTask(
 
         includeHeadersNonRecursive(projectDir.resolve("src/nativeJsMain/cpp"))
         includeHeadersNonRecursive(projectDir.resolve("src/commonMain/cpp/common/include"))
+        if (kind == SkikoModuleKind.EXTENSION) {
+            val coreProjectDir = project.rootProject.projectDir
+            includeHeadersNonRecursive(coreProjectDir.resolve("src/nativeJsMain/cpp"))
+            includeHeadersNonRecursive(coreProjectDir.resolve("src/commonMain/cpp/common/include"))
+        }
         includeHeadersNonRecursive(skiaHeadersDirs(unpackedSkia))
     }
 }
@@ -192,10 +264,17 @@ fun configureCinterop(
     }
 }
 
-fun SkikoProjectContext.configureNativeTarget(os: OS, arch: Arch, target: KotlinNativeTarget) = with(this.project) {
+fun SkikoProjectContext.configureNativeTarget(
+    os: OS,
+    arch: Arch,
+    target: KotlinNativeTarget,
+    coreNativeSymbolSourcesFor: ((OS, Arch, Boolean) -> Configuration)? = null
+) = with(this.project) {
     if (!os.isCompatibleWithHost) return
 
-    target.generateVersion(os, arch, skiko)
+    if (kind != SkikoModuleKind.EXTENSION) {
+        target.generateVersion(os, arch, skiko)
+    }
     val isUikitSim = target.isUikitSimulator()
 
     val targetString = "${os.idWithSuffix(isUikitSim = isUikitSim)}-${arch.id}"
@@ -213,11 +292,25 @@ fun SkikoProjectContext.configureNativeTarget(os: OS, arch: Arch, target: Kotlin
     // inserting the `skiko` namespace into the mangled name; C symbols and
     // unsupported shapes fall back to a "_skiko" suffix.
     val requiresSymbolPatching = os == OS.IOS || os == OS.TVOS
+    // iOS/tvOS KLIBs contain a single deduplicated Skia archive per module.
+    val requiresSkiaArchiveMerging = os == OS.IOS || os == OS.TVOS
     val patchedLibsDir = layout.buildDirectory.dir("nativeBridges/patched/$targetString").get().asFile
 
     val skiaBinDir = "$skiaDir/out/${buildType.id}-$targetString"
     val resolvedBinaryInputs = resolveBinaryInputs(os, arch, TargetEnv.NATIVE, skiaBinDir)
-    val nativeArchives = resolvedBinaryInputs.staticArchivePaths.distinct()
+    val mergedAppleArchive = layout.buildDirectory.file("mergedSkiaArchives/$targetString/libskia_static.a")
+    val mergeAppleArchivesTask = if (requiresSkiaArchiveMerging) {
+        project.tasks.register<MergeAppleStaticArchivesTask>("mergeSkiaArchives$targetString") {
+            dependsOn(unzipper)
+            archives.set(resolvedBinaryInputs.staticArchivePaths.distinct().map(::File))
+            output.set(mergedAppleArchive)
+        }
+    } else null
+    val nativeArchives = if (mergeAppleArchivesTask != null) {
+        listOf(mergedAppleArchive.get().asFile.absolutePath)
+    } else {
+        resolvedBinaryInputs.staticArchivePaths.distinct()
+    }
     val allLibraries = if (requiresSymbolPatching) {
         nativeArchives.map { lib ->
             "${patchedLibsDir.absolutePath}/${File(lib).name}"
@@ -349,13 +442,28 @@ fun SkikoProjectContext.configureNativeTarget(os: OS, arch: Arch, target: Kotlin
     // For iOS/tvOS: patch all Skia + skiko-bridge symbols after linking.
     val compilationDependency = if (requiresSymbolPatching) {
         val patchActionName = "patchSkikoSymbols".withSuffix(isUikitSim = isUikitSim)
+        val coreSymbolSources = if (kind == SkikoModuleKind.EXTENSION && dependsOnCore) {
+            val symbolSources = coreNativeSymbolSourcesFor?.invoke(os, arch, isUikitSim)
+                ?: error("Core native symbol sources must be configured for $os $arch")
+            files(symbolSources)
+        } else {
+            null
+        }
         project.registerSkikoTask<PatchSkiaSymbolsTask>(patchActionName, os, arch) {
             dependsOn(unzipper)
+            mergeAppleArchivesTask?.let { dependsOn(it) }
             dependsOn(linkTask)
+            if (coreSymbolSources != null) {
+                dependsOn(coreSymbolSources)
+            }
             skiaLibs.set(nativeArchives.map { File(it) })
-            symbolSourceLibs.set(emptyList())
+            symbolSourceLibs.set(coreSymbolSources ?: project.files())
             skikoBridge.set(File(bridgesLibraryPath))
             outputDir.set(patchedLibsDir)
+        }.also { patchTask ->
+            if (kind == SkikoModuleKind.CORE) {
+                configureNativeSymbolSourcesElements(os, arch, isUikitSim, nativeArchives + bridgesLibraryPath, patchTask)
+            }
         }
     } else {
         linkTask
