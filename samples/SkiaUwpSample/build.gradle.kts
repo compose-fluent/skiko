@@ -11,7 +11,7 @@ repositories {
     mavenCentral()
 }
 
-val skikoVersion = providers.gradleProperty("skiko.winui.version").getOrElse("0.156.1-alpha01")
+val skikoVersion = providers.gradleProperty("skiko.winui.version").getOrElse("0.156.1-alpha02")
 val runtimeAssets by configurations.creating { isTransitive = false }
 dependencies { runtimeAssets("io.github.compose-fluent:skiko-uwp-mingw-runtime:$skikoVersion") }
 val assets = layout.buildDirectory.dir("skikoRuntime")
