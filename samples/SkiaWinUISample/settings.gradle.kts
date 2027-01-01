@@ -2,6 +2,7 @@ rootProject.name = "SkiaWinUISample"
 
 pluginManagement {
     repositories {
+        mavenCentral()
         maven("https://central.sonatype.com/repository/maven-snapshots/") {
             mavenContent {
                 snapshotsOnly()

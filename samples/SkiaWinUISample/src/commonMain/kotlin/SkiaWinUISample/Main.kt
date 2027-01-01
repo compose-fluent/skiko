@@ -5,12 +5,12 @@ import microsoft.ui.xaml.HorizontalAlignment
 import microsoft.ui.xaml.LaunchActivatedEventArgs
 import microsoft.ui.xaml.VerticalAlignment
 import microsoft.ui.xaml.Window
-import microsoft.ui.xaml.media.MicaBackdrop
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontEdging
 import org.jetbrains.skia.FontHinting
+import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
@@ -45,7 +45,7 @@ fun main(args: Array<String>) {
 }
 
 class SkiaWinUISampleApp : Application() {
-    override fun onLaunched(args: LaunchActivatedEventArgs) {
+    override fun onLaunched(args: LaunchActivatedEventArgs?) {
         activeApplication = this
         val skiaLayer = WinUISkiaLayer()
         val scene = ClocksWinUI(
@@ -58,7 +58,6 @@ class SkiaWinUISampleApp : Application() {
 
         val winuiWindow = Window()
         winuiWindow.title = "Skia WinUI Sample"
-        winuiWindow.systemBackdrop = MicaBackdrop()
         skiaLayer.attachTo(winuiWindow)
 
         winuiWindow.closed.add { _, _ ->
@@ -142,7 +141,7 @@ private fun closeSample(closeWindow: Boolean) {
 private class ClocksWinUI(
     private val renderProvider: () -> GraphicsApi = { GraphicsApi.UNKNOWN },
 ) : SkikoRenderDelegate, WinUIInputHandler {
-    private val typeface = FontMgr.default.makeFromFile("fonts/JetBrainsMono-Regular.ttf")
+    private val typeface = FontMgr.default.matchFamilyStyle("Segoe UI", FontStyle.NORMAL)
     private val font = Font(typeface, 13f).apply {
         edging = FontEdging.SUBPIXEL_ANTI_ALIAS
         hinting = FontHinting.SLIGHT
@@ -207,7 +206,7 @@ private class ClocksWinUI(
     }
 
     override fun onRender(canvas: Canvas, width: Int, height: Int, nanoTime: Long) {
-        canvas.clear(0x00000000)
+        canvas.clear(Color.WHITE)
 
         for (x in 0..(width - 50) step 50) {
             for (y in 20..(height - 50) step 50) {
