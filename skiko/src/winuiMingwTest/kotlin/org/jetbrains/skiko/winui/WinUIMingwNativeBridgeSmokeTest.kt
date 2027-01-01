@@ -17,12 +17,12 @@ class WinUIMingwNativeBridgeSmokeTest {
     }
 
     @Test
-    fun bindsTheSelectedXamlPanelInterface() {
-        when (SwapChainPanel::class.qualifiedName) {
-            "microsoft.ui.xaml.controls.SwapChainPanel" ->
-                assertEquals("63AAD0B8-7C24-40FF-85A8-640D944CC325", swapChainPanelNativeId)
-            "windows.ui.xaml.controls.SwapChainPanel" -> {
-                assertEquals("F92F19D2-3ADE-45A6-A20C-F6F1EA90554B", swapChainPanelNativeId)
+    fun bindsTheSelectedCompositorInterface() {
+        when (ICompositionSurface::class.qualifiedName) {
+            "microsoft.ui.composition.ICompositionSurface" ->
+                assertEquals("FC084699-67D8-40E1-ADE7-08901D84FFDA", compositorInteropId)
+            "windows.ui.composition.ICompositionSurface" -> {
+                assertEquals("25297D5C-3AD4-4C9C-B5CF-E36A38512330", compositorInteropId)
                 val binding = createWinUIIndirectPointerInputBinding(0L, { null })
                 try {
                     assertTrue(!binding.isActive)
@@ -31,7 +31,7 @@ class WinUIMingwNativeBridgeSmokeTest {
                     binding.close()
                 }
             }
-            else -> error("Unexpected XAML panel projection")
+            else -> error("Unexpected composition surface projection")
         }
     }
 

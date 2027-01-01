@@ -14,7 +14,6 @@
 #include <ole2.h>
 #else
 #include <Windows.h>
-#include <microsoft.ui.xaml.media.dxinterop.h>
 #endif
 
 #include <d3d12.h>
@@ -29,6 +28,20 @@
 #include <stdint.h>
 
 #include <wrl/client.h>
+
+// ABI prefixes through CreateCompositionSurfaceForSwapChain. Windows App SDK
+// Microsoft.UI.Composition.Interop.h adds CreateGraphicsDevice before both methods.
+struct WinUICompositorSwapChainInterop : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE CreateGraphicsDevice(IUnknown *, IUnknown **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE CreateCompositionSurfaceForHandle(HANDLE, IUnknown **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE CreateCompositionSurfaceForSwapChain(IUnknown *, IUnknown **) = 0;
+};
+
+// Windows SDK windows.ui.composition.interop.h puts CreateGraphicsDevice last.
+struct UwpCompositorInterop : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE CreateCompositionSurfaceForHandle(HANDLE, IUnknown **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE CreateCompositionSurfaceForSwapChain(IUnknown *, IUnknown **) = 0;
+};
 
 #ifdef SKIKO_WINUI_MINGW
 extern "C" const char* uloc_getDefault_skiko() {
@@ -70,10 +83,6 @@ extern "C" int uloc_toLanguageTag_skiko(const char* localeId, char* buffer, int 
     }
     return length;
 }
-
-struct ISwapChainPanelNative : IUnknown {
-    virtual HRESULT STDMETHODCALLTYPE SetSwapChain(IDXGISwapChain *swapChain) = 0;
-};
 
 static const IID SKIKO_IID_ID3D12Device = {
     0x189819f1,
@@ -387,7 +396,6 @@ namespace {
         Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
         Microsoft::WRL::ComPtr<ID3D12Device> device;
         Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
-        Microsoft::WRL::ComPtr<ISwapChainPanelNative> panelNative;
         Microsoft::WRL::ComPtr<IDXGISwapChain3> swapChain;
         Microsoft::WRL::ComPtr<ID3D12Resource> buffers[WinUIBuffersCount];
         Microsoft::WRL::ComPtr<ID3D12Fence> fence;
@@ -411,11 +419,7 @@ namespace {
                 buffers[i].Reset();
             }
             fence.Reset();
-            if (panelNative.Get() != nullptr) {
-                panelNative->SetSwapChain(nullptr);
-            }
             swapChain.Reset();
-            panelNative.Reset();
             queue.Reset();
             device.Reset();
             adapter.Reset();
@@ -426,6 +430,7 @@ namespace {
         WinUIDirectXDevice *device,
         UINT width,
         UINT height,
+        bool transparent,
         IDXGISwapChain1 **swapChain1
     ) {
         Microsoft::WRL::ComPtr<IDXGIFactory4> swapChainFactory4;
@@ -443,7 +448,7 @@ namespace {
         swapChainDesc.BufferCount = WinUIBuffersCount;
         swapChainDesc.Scaling = DXGI_SCALING_STRETCH;
         swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        swapChainDesc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+        swapChainDesc.AlphaMode = transparent ? DXGI_ALPHA_MODE_PREMULTIPLIED : DXGI_ALPHA_MODE_IGNORE;
 
         return SUCCEEDED(swapChainFactory4->CreateSwapChainForComposition(
             device->queue.Get(),
@@ -451,27 +456,6 @@ namespace {
             nullptr,
             swapChain1
         ));
-    }
-
-    bool setSwapChainTransform(
-        WinUIDirectXDevice *device,
-        float contentScaleX,
-        float contentScaleY
-    ) {
-        if (contentScaleX <= 0.0f) {
-            contentScaleX = 1.0f;
-        }
-        if (contentScaleY <= 0.0f) {
-            contentScaleY = 1.0f;
-        }
-        Microsoft::WRL::ComPtr<IDXGISwapChain2> swapChain2;
-        if (FAILED(device->swapChain.As(&swapChain2))) {
-            return false;
-        }
-        DXGI_MATRIX_3X2_F matrix = {};
-        matrix._11 = 1.0f / contentScaleX;
-        matrix._22 = 1.0f / contentScaleY;
-        return SUCCEEDED(swapChain2->SetMatrixTransform(&matrix));
     }
 
 #ifdef SKIKO_WINUI_MINGW
@@ -535,19 +519,19 @@ namespace {
 
 extern "C" {
     void *skiko_winui_chooseAdapter(int32_t adapterPriority);
-    void *skiko_winui_createDirectXDeviceForSwapChainPanel(void *adapterPtr, void *panelPtr);
-    void *skiko_winui_createDirectXDeviceSharing(void *sourceDevicePtr, void *panelPtr);
+    void *skiko_winui_createDirectXDevice(void *adapterPtr);
+    void *skiko_winui_createDirectXDeviceSharing(void *sourceDevicePtr);
     void *skiko_winui_getAdapterPtr(void *devicePtr);
     void *skiko_winui_getDevicePtr(void *devicePtr);
     void *skiko_winui_getQueuePtr(void *devicePtr);
-    bool skiko_winui_initSwapChain(void *devicePtr, int32_t width, int32_t height);
+    int64_t skiko_winui_initSwapChain(void *devicePtr, int32_t width, int32_t height,
+                                      void *interop, bool uwp, bool transparent);
     bool skiko_winui_initFence(void *devicePtr);
     void *skiko_winui_getBufferResourcePtr(void *devicePtr, int32_t index);
     void skiko_winui_releaseBufferResources(void *devicePtr);
     int32_t skiko_winui_getBufferIndex(void *devicePtr);
     bool skiko_winui_present(void *devicePtr, bool isVsyncEnabled);
     bool skiko_winui_resizeBuffers(void *devicePtr, int32_t width, int32_t height);
-    bool skiko_winui_setSwapChainTransform(void *devicePtr, float contentScaleX, float contentScaleY);
     void skiko_winui_disposeDevice(void *devicePtr);
     int32_t skiko_winui_getAdapterName(void *adapterPtr, char *buffer, int32_t bufferSize);
     int64_t skiko_winui_getAdapterMemorySize(void *adapterPtr);
@@ -563,18 +547,16 @@ extern "C" {
         return toJavaPointer(skiko_winui_chooseAdapter(adapterPriority));
     }
 
-    JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_createDirectXDeviceForSwapChainPanel(
+    JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_createDirectXDevice(
         JNIEnv *env,
         jobject,
-        jlong adapterPtr,
-        jlong panelPtr
+        jlong adapterPtr
     ) {
-        void *device = skiko_winui_createDirectXDeviceForSwapChainPanel(
-            fromJavaPointer<void *>(adapterPtr),
-            fromJavaPointer<void *>(panelPtr)
+        void *device = skiko_winui_createDirectXDevice(
+            fromJavaPointer<void *>(adapterPtr)
         );
         if (device == nullptr) {
-            throwWinUIException(env, __FUNCTION__, "Failed to create Direct3D device for SwapChainPanel");
+            throwWinUIException(env, __FUNCTION__, "Failed to create Direct3D device");
         }
         return toJavaPointer(device);
     }
@@ -582,15 +564,13 @@ extern "C" {
     JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_createDirectXDeviceSharing(
         JNIEnv *env,
         jobject,
-        jlong sourceDevicePtr,
-        jlong panelPtr
+        jlong sourceDevicePtr
     ) {
         void *device = skiko_winui_createDirectXDeviceSharing(
-            fromJavaPointer<void *>(sourceDevicePtr),
-            fromJavaPointer<void *>(panelPtr)
+            fromJavaPointer<void *>(sourceDevicePtr)
         );
         if (device == nullptr) {
-            throwWinUIException(env, __FUNCTION__, "Failed to share a Direct3D device with a SwapChainPanel");
+            throwWinUIException(env, __FUNCTION__, "Failed to share a Direct3D device");
         }
         return toJavaPointer(device);
     }
@@ -619,16 +599,20 @@ extern "C" {
         return toJavaPointer(skiko_winui_getQueuePtr(fromJavaPointer<void *>(devicePtr)));
     }
 
-    JNIEXPORT void JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_initSwapChain(
+    JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_initSwapChain(
         JNIEnv *env,
         jobject,
         jlong devicePtr,
         jint width,
-        jint height
+        jint height,
+        jlong interop,
+        jboolean uwp,
+        jboolean transparent
     ) {
-        if (!skiko_winui_initSwapChain(fromJavaPointer<void *>(devicePtr), width, height)) {
-            throwWinUIException(env, __FUNCTION__, "Failed to initialize swap chain");
-        }
+        auto surface = skiko_winui_initSwapChain(fromJavaPointer<void *>(devicePtr), width, height,
+                                                 fromJavaPointer<void *>(interop), uwp, transparent);
+        if (!surface) throwWinUIException(env, __FUNCTION__, "Failed to initialize composition surface");
+        return surface;
     }
 
     JNIEXPORT void JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_initFence(
@@ -690,18 +674,6 @@ extern "C" {
     ) {
         if (!skiko_winui_resizeBuffers(fromJavaPointer<void *>(devicePtr), width, height)) {
             throwWinUIException(env, __FUNCTION__, "Failed to resize swap chain buffers");
-        }
-    }
-
-    JNIEXPORT void JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_setSwapChainTransform(
-        JNIEnv *env,
-        jobject,
-        jlong devicePtr,
-        jfloat contentScaleX,
-        jfloat contentScaleY
-    ) {
-        if (!skiko_winui_setSwapChainTransform(fromJavaPointer<void *>(devicePtr), contentScaleX, contentScaleY)) {
-            throwWinUIException(env, __FUNCTION__, "IDXGISwapChain2::SetMatrixTransform failed");
         }
     }
 
@@ -849,24 +821,19 @@ extern "C" {
         return nullptr;
     }
 
-    void *skiko_winui_createDirectXDeviceForSwapChainPanel(
-        void *adapterPtr,
-        void *panelPtr
+    void *skiko_winui_createDirectXDevice(
+        void *adapterPtr
     ) {
         clearLastError();
-        if (adapterPtr == nullptr || panelPtr == nullptr) {
+        if (adapterPtr == nullptr) {
 #ifdef SKIKO_WINUI_MINGW
-            setLastErrorMessage(__FUNCTION__, "Adapter or SwapChainPanel pointer is null");
+            setLastErrorMessage(__FUNCTION__, "Adapter pointer is null");
 #endif
             return nullptr;
         }
 
         Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
         adapter.Attach(fromNativePointer<IDXGIAdapter1 *>(adapterPtr));
-        ISwapChainPanelNative *panelNativeRaw = fromNativePointer<ISwapChainPanelNative *>(panelPtr);
-        panelNativeRaw->AddRef();
-        Microsoft::WRL::ComPtr<ISwapChainPanelNative> panelNative;
-        panelNative.Attach(panelNativeRaw);
 
         D3D_FEATURE_LEVEL maxSupportedFeatureLevel = D3D_FEATURE_LEVEL_12_0;
         D3D_FEATURE_LEVEL featureLevels[] = {
@@ -919,29 +886,25 @@ extern "C" {
         result->adapter = adapter;
         result->device = d3dDevice;
         result->queue = queue;
-        result->panelNative = panelNative;
 
         return toNativePointer(result);
     }
 
-    // A device for another SwapChainPanel on the Direct3D device and queue of an existing one: the
+    // A device for another layer on the Direct3D device and queue of an existing one: the
     // swap chain, its buffers and the fence are its own, the device and queue are shared.
-    void *skiko_winui_createDirectXDeviceSharing(void *sourceDevicePtr, void *panelPtr) {
+    void *skiko_winui_createDirectXDeviceSharing(void *sourceDevicePtr) {
         clearLastError();
         WinUIDirectXDevice *source = fromNativePointer<WinUIDirectXDevice *>(sourceDevicePtr);
-        if (source == nullptr || panelPtr == nullptr) {
+        if (source == nullptr) {
 #ifdef SKIKO_WINUI_MINGW
-            setLastErrorMessage(__FUNCTION__, "Source device or SwapChainPanel pointer is null");
+            setLastErrorMessage(__FUNCTION__, "Source device pointer is null");
 #endif
             return nullptr;
         }
-        ISwapChainPanelNative *panelNativeRaw = fromNativePointer<ISwapChainPanelNative *>(panelPtr);
-        panelNativeRaw->AddRef();
         WinUIDirectXDevice *result = new WinUIDirectXDevice();
         result->adapter = source->adapter;
         result->device = source->device;
         result->queue = source->queue;
-        result->panelNative.Attach(panelNativeRaw);
         return toNativePointer(result);
     }
 
@@ -960,36 +923,44 @@ extern "C" {
         return toNativePointer(device->queue.Get());
     }
 
-    bool skiko_winui_initSwapChain(void *devicePtr, int32_t width, int32_t height) {
+    int64_t skiko_winui_initSwapChain(void *devicePtr, int32_t width, int32_t height,
+                                      void *interop, bool uwp, bool transparent) {
         clearLastError();
         WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
+        device->swapChain.Reset();
         Microsoft::WRL::ComPtr<IDXGISwapChain1> swapChain1;
-        if (!createSwapChainForComposition(device, static_cast<UINT>(width), static_cast<UINT>(height), &swapChain1)) {
+        if (!createSwapChainForComposition(device, static_cast<UINT>(width), static_cast<UINT>(height), transparent, &swapChain1)) {
 #ifdef SKIKO_WINUI_MINGW
             setLastErrorMessage(__FUNCTION__, "CreateSwapChainForComposition");
 #endif
-            return false;
+            return 0;
         }
 #ifdef SKIKO_WINUI_MINGW
         IDXGISwapChain3 *swapChain3Raw = nullptr;
         HRESULT queryResult = querySwapChain3Raw(swapChain1.Get(), &swapChain3Raw);
         if (FAILED(queryResult)) {
             setLastErrorMessage(__FUNCTION__, "QueryInterface(IDXGISwapChain3)", queryResult);
-            return false;
+            return 0;
         }
         device->swapChain.Attach(swapChain3Raw);
 #else
         if (FAILED(querySwapChain3(swapChain1.Get(), &device->swapChain))) {
-            return false;
+            return 0;
         }
 #endif
-        HRESULT setResult = device->panelNative->SetSwapChain(device->swapChain.Get());
+        // Transfer the single owned COM result to the Kotlin projection.
+        IUnknown *surface = nullptr;
+        HRESULT hr = uwp
+            ? static_cast<UwpCompositorInterop *>(interop)->CreateCompositionSurfaceForSwapChain(swapChain1.Get(), &surface)
+            : static_cast<WinUICompositorSwapChainInterop *>(interop)->CreateCompositionSurfaceForSwapChain(swapChain1.Get(), &surface);
+        if (FAILED(hr)) {
 #ifdef SKIKO_WINUI_MINGW
-        if (FAILED(setResult)) {
-            setLastErrorMessage(__FUNCTION__, "ISwapChainPanelNative::SetSwapChain", setResult);
-        }
+            setLastErrorMessage(__FUNCTION__, "CreateCompositionSurfaceForSwapChain", hr);
 #endif
-        return SUCCEEDED(setResult);
+            device->swapChain.Reset();
+            return 0;
+        }
+        return reinterpret_cast<int64_t>(surface);
     }
 
     bool skiko_winui_initFence(void *devicePtr) {
@@ -1099,22 +1070,6 @@ extern "C" {
         }
 #endif
         return SUCCEEDED(resizeResult);
-    }
-
-    bool skiko_winui_setSwapChainTransform(
-        void *devicePtr,
-        float contentScaleX,
-        float contentScaleY
-    ) {
-        clearLastError();
-        WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
-        bool success = setSwapChainTransform(device, contentScaleX, contentScaleY);
-#ifdef SKIKO_WINUI_MINGW
-        if (!success) {
-            setLastErrorMessage(__FUNCTION__, "IDXGISwapChain2::SetMatrixTransform");
-        }
-#endif
-        return success;
     }
 
     void skiko_winui_disposeDevice(void *devicePtr) {

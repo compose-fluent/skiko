@@ -5,6 +5,7 @@ import microsoft.ui.xaml.HorizontalAlignment
 import microsoft.ui.xaml.LaunchActivatedEventArgs
 import microsoft.ui.xaml.VerticalAlignment
 import microsoft.ui.xaml.Window
+import microsoft.ui.xaml.media.MicaBackdrop
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.Font
@@ -47,7 +48,7 @@ fun main(args: Array<String>) {
 class SkiaWinUISampleApp : Application() {
     override fun onLaunched(args: LaunchActivatedEventArgs?) {
         activeApplication = this
-        val skiaLayer = WinUISkiaLayer()
+        val skiaLayer = WinUISkiaLayer().apply { transparency = !sampleOptions.opaque }
         val scene = ClocksWinUI(
             renderProvider = { skiaLayer.renderApi },
         )
@@ -57,6 +58,7 @@ class SkiaWinUISampleApp : Application() {
         skiaLayer.component.verticalAlignment = VerticalAlignment.Stretch
 
         val winuiWindow = Window()
+        winuiWindow.systemBackdrop = MicaBackdrop()
         winuiWindow.title = "Skia WinUI Sample"
         skiaLayer.attachTo(winuiWindow)
 
@@ -79,9 +81,11 @@ class SkiaWinUISampleApp : Application() {
 
 private data class SampleOptions(
     val autoExit: Boolean,
+    val opaque: Boolean = false,
 ) {
     companion object {
         fun from(args: Array<String>): SampleOptions = SampleOptions(
+            opaque = "--opaque" in args,
             autoExit = "--auto-exit" in args || isSampleAutoExitRequested(),
         )
     }
@@ -206,8 +210,6 @@ private class ClocksWinUI(
     }
 
     override fun onRender(canvas: Canvas, width: Int, height: Int, nanoTime: Long) {
-        canvas.clear(Color.WHITE)
-
         for (x in 0..(width - 50) step 50) {
             for (y in 20..(height - 50) step 50) {
                 val hover = xpos > x && xpos < x + 50 && ypos > y && ypos < y + 50

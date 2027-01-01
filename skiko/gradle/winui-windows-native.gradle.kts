@@ -5,7 +5,6 @@ val uwp = providers.gradleProperty("skiko.winui.uwp").orNull == "true"
 val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 val winuiNativeVsPath = providers.gradleProperty("skiko.winui.vsPath")
     .orElse(providers.environmentVariable("SKIKO_VSBT_PATH"))
-val winuiNativeWindowsAppSdkVersion = "2.7.2"
 val winuiNativeWindowsSdkVersion = providers.gradleProperty("skiko.winui.windowsSdkVersion")
     .orElse("10.0.26100.0")
 val winuiNativeWindowsSdkRoot = providers.gradleProperty("skiko.winui.windowsSdkRoot")
@@ -31,7 +30,6 @@ val winuiIndirectPointerNativeTestSource =
 val winuiIndirectPointerNativeTestOutputDir =
     layout.buildDirectory.dir("native/winuiIndirectPointerTest/windowsX64")
 val winuiJvmNativeOutputDir = layout.buildDirectory.dir("native/winuiJvm/windowsX64")
-val winuiJvmNativeNuGetInstallDir = layout.buildDirectory.dir("tmp/compileWinuiJvmNativeWindowsX64/nuget-install-$winuiNativeWindowsAppSdkVersion")
 val winuiJvmNativeResourceDir = layout.buildDirectory.dir("generated/winuiJvmNativeResources")
 val winuiJvmNativeResourcePath = "org/jetbrains/skiko/winui/native/windows-x64"
 val winuiMingwNativeOutputDir = layout.buildDirectory.dir("native/winuiMingw/windowsX64")
@@ -178,7 +176,11 @@ fun skikoWinuiMainSources(): List<File> {
     val sourceRoots = listOf(
         skikoProjectFile("src/commonMain/cpp/common"),
         skikoProjectFile("src/jvmMain/cpp/common"),
-    )
+    ) + if (winuiIncludeTestHelpers.get()) {
+        listOf(skikoProjectFile("src/jvmTest/cpp"))
+    } else {
+        emptyList()
+    }
     val excluded = setOf(
         "awt_jni.cc",
         "jawt.cc",
@@ -437,38 +439,6 @@ fun skikoWinuiMainSystemLibs(): List<String> = listOf(
     "OpenGL32.lib",
 )
 
-val resolveWinuiJvmNativeWindowsAppSdk by tasks.registering(Exec::class) {
-    group = "build"
-    description = "Installs the Windows App SDK NuGet package used by the skiko-winui JVM native helper."
-
-    onlyIf { isWindowsHost }
-    inputs.property("windowsAppSdkVersion", winuiNativeWindowsAppSdkVersion)
-    outputs.dir(winuiJvmNativeNuGetInstallDir)
-    outputs.upToDateWhen {
-        fileTree(winuiJvmNativeNuGetInstallDir.get().asFile) {
-            include("**/include/microsoft.ui.xaml.media.dxinterop.h")
-        }.files.isNotEmpty()
-    }
-
-    doFirst {
-        winuiJvmNativeNuGetInstallDir.get().asFile.mkdirs()
-        commandLine(
-            "nuget",
-            "install",
-            "Microsoft.WindowsAppSDK.WinUI",
-            "-Version",
-            winuiNativeWindowsAppSdkVersion,
-            "-OutputDirectory",
-            winuiJvmNativeNuGetInstallDir.get().asFile.absolutePath,
-            "-NonInteractive",
-            "-DirectDownload",
-            "-ExcludeVersion",
-            "-DependencyVersion",
-            "Lowest",
-        )
-    }
-}
-
 tasks.register("runWinuiIndirectPointerNativeTests") {
     group = "verification"
     description = "Builds and runs the synthetic WinUI indirect pointer parser/state tests."
@@ -545,7 +515,6 @@ tasks.register("runWinuiIndirectPointerNativeTests") {
 tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
     group = "build"
     description = "Compiles the skiko-winui JVM Windows native helper without using Skiko AWT native sources."
-    dependsOn(resolveWinuiJvmNativeWindowsAppSdk)
 
     val nativeSources = listOf(
         winuiJvmNativeSource.asFile,
@@ -571,11 +540,6 @@ tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
         val outputDll = outputDir.resolve("skiko-winui.dll")
         val outputLib = outputDir.resolve("skiko-winui.lib")
         val vcvars64 = vcvars64Bat()
-        val winuiDxInteropHeader = fileTree(winuiJvmNativeNuGetInstallDir.get().asFile) {
-            include("**/include/microsoft.ui.xaml.media.dxinterop.h")
-        }.files.firstOrNull()
-            ?: throw GradleException("WinUI dxinterop header was not resolved from Microsoft.WindowsAppSDK NuGet.")
-        val winuiIncludeDir = winuiDxInteropHeader.parentFile
 
         outputDir.mkdirs()
         val objectFiles = nativeSources.map { source ->
@@ -594,7 +558,6 @@ tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
                 "/DSK_DIRECT3D",
                 "/I\"${jdkHome.resolve("include")}\"",
                 "/I\"${jdkHome.resolve("include/win32")}\"",
-                "/I\"$winuiIncludeDir\"",
                 "/I\"${winuiIndirectPointerNativeHeader.asFile.parentFile}\"",
                 "/Fo\"$objectFile\"",
                 "\"$source\"",
@@ -1103,7 +1066,7 @@ val prepareSkikoWinuiWindowsRuntimeResources by tasks.registering {
         dependsOn(compileWinuiSkikoWindowsX64)
     }
 
-    inputs.property("winuiSkikoWindowsDll", winuiSkikoWindowsDll.orNull ?: "")
+    inputs.file(winuiSkikoWindowsDll.map { rootProject.file(it) }.orElse(winuiSkikoWindowsDllFile.map { it.asFile }))
     inputs.property("winuiSkikoWindowsIcuData", winuiSkikoWindowsIcuData.orNull ?: "")
     inputs.property("winuiNativeWindowsSkiaDir", winuiNativeWindowsSkiaDir.orNull ?: "")
     inputs.file(winuiSkikoWindowsIcuData.map { rootProject.file(it) }

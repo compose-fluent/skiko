@@ -174,7 +174,6 @@ extensions.configure<WindowsExtension>("windows") {
             "Microsoft.UI.Input.PointerUpdateKind",
             "Microsoft.UI.Xaml.Application",
             "Microsoft.UI.Xaml.Controls.Grid",
-            "Microsoft.UI.Xaml.Controls.SwapChainPanel",
             "Microsoft.UI.Xaml.Controls.UIElementCollection",
             "Microsoft.UI.Xaml.FocusState",
             "Microsoft.UI.Xaml.FrameworkElement",

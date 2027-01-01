@@ -25,7 +25,11 @@ internal typealias AutomationPeer = microsoft.ui.xaml.automation.peers.Automatio
 internal typealias AutomationStructureChangeType = microsoft.ui.xaml.automation.peers.AutomationStructureChangeType
 internal typealias PatternInterface = microsoft.ui.xaml.automation.peers.PatternInterface
 internal typealias Grid = microsoft.ui.xaml.controls.Grid
-internal typealias SwapChainPanel = microsoft.ui.xaml.controls.SwapChainPanel
+internal typealias XamlRoot = microsoft.ui.xaml.XamlRoot
+internal typealias SolidColorBrush = microsoft.ui.xaml.media.SolidColorBrush
+internal typealias ElementCompositionPreview = microsoft.ui.xaml.hosting.ElementCompositionPreview
+internal typealias ICompositionSurface = microsoft.ui.composition.ICompositionSurface
+internal typealias CompositionStretch = microsoft.ui.composition.CompositionStretch
 internal typealias CharacterReceivedRoutedEventArgs = microsoft.ui.xaml.input.CharacterReceivedRoutedEventArgs
 internal typealias KeyEventHandler = microsoft.ui.xaml.input.KeyEventHandler
 internal typealias KeyRoutedEventArgs = microsoft.ui.xaml.input.KeyRoutedEventArgs
@@ -33,8 +37,9 @@ internal typealias PointerEventHandler = microsoft.ui.xaml.input.PointerEventHan
 internal typealias PointerRoutedEventArgs = microsoft.ui.xaml.input.PointerRoutedEventArgs
 internal typealias CompositionTarget = microsoft.ui.xaml.media.CompositionTarget
 
-// Windows App SDK microsoft.ui.xaml.media.dxinterop.h, ISwapChainPanelNative
-internal const val swapChainPanelNativeId = "63AAD0B8-7C24-40FF-85A8-640D944CC325"
+// Microsoft.UI.Composition.Interop.h, ICompositorSwapChainInterop
+internal const val compositorInteropId = "FC084699-67D8-40E1-ADE7-08901D84FFDA"
+internal const val isUwpCompositor = false
 
 internal fun PointerPoint.winuiDeviceType(): WinUIPointerDeviceType =
     when (val type = pointerDeviceType) {
@@ -44,11 +49,11 @@ internal fun PointerPoint.winuiDeviceType(): WinUIPointerDeviceType =
 
 internal fun wrapForFocus(grid: Grid): FrameworkElement = grid
 
-internal fun WinUISkiaHost.keyboardTarget() = renderPanel
+internal fun WinUISkiaHost.keyboardTarget() = renderHost
 
 internal fun WinUISkiaHost.enableTabFocus() {
     component.isTabStop = true
-    renderPanel.isTabStop = true
+    renderHost.isTabStop = true
 }
 
 internal fun setXamlControlType(element: UIElement, type: AutomationControlType) {
