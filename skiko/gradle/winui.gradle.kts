@@ -554,6 +554,18 @@ tasks.named<GenerateWinRTProjectionsTask>("generateWinRTProjections") {
 }
 
 afterEvaluate {
+    if (winuiMingwEnabled.get()) {
+        // The toolkit replaces Native link libraries with its demand implementation.
+        // Restore local cinterops so the callback struct and import libs survive linking.
+        val interops = listOf("IndirectPointer", "MingwSkiaBridge").map { suffix ->
+            tasks.named<org.jetbrains.kotlin.gradle.tasks.CInteropProcess>("cinteropWinui${suffix}WinuiMingw")
+                .flatMap { it.klibOutput }
+        }
+        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink>()
+            .matching { it.name.endsWith("WinuiMingw") }.configureEach {
+                libraries.from(interops)
+            }
+    }
     val mingwOnlyTaskNames = arrayOf(
         "compileKotlinWinuiMingw",
         "generateCompileKotlinWinuiMingwWinRTCompilerAuthoredTypeDetails",
