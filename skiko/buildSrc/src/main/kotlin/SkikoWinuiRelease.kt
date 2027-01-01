@@ -1,3 +1,5 @@
+package org.jetbrains.skiko.build.utils
+
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 import java.util.Properties

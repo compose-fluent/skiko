@@ -4,7 +4,7 @@ import java.security.MessageDigest
 val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 val winuiNativeVsPath = providers.gradleProperty("skiko.winui.vsPath")
     .orElse(providers.environmentVariable("SKIKO_VSBT_PATH"))
-val winuiNativeWindowsAppSdkVersion = "2.2.0"
+val winuiNativeWindowsAppSdkVersion = "2.7.2"
 val winuiNativeWindowsSdkVersion = providers.gradleProperty("skiko.winui.windowsSdkVersion")
     .orElse("10.0.26100.0")
 val winuiNativeWindowsSdkRoot = providers.gradleProperty("skiko.winui.windowsSdkRoot")
@@ -454,15 +454,16 @@ val resolveWinuiJvmNativeWindowsAppSdk by tasks.registering(Exec::class) {
         commandLine(
             "nuget",
             "install",
-            "Microsoft.WindowsAppSDK",
+            "Microsoft.WindowsAppSDK.WinUI",
             "-Version",
             winuiNativeWindowsAppSdkVersion,
             "-OutputDirectory",
             winuiJvmNativeNuGetInstallDir.get().asFile.absolutePath,
             "-NonInteractive",
             "-DirectDownload",
+            "-ExcludeVersion",
             "-DependencyVersion",
-            "Highest",
+            "Lowest",
         )
     }
 }

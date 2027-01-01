@@ -9,12 +9,13 @@ import io.github.composefluent.windows.toolkit.gradle.WindowsExtension
 import org.gradle.api.GradleException
 import org.gradle.api.Task
 import org.gradle.api.tasks.TaskProvider
-import tasks.configuration.generateVersion
+import org.jetbrains.skiko.build.utils.*
+import org.jetbrains.skiko.build.configuration.generateVersion
 import java.security.MessageDigest
 
 buildscript {
     val kotlinWinRTVersion = providers.gradleProperty("kotlinWinRT.version")
-        .orElse("0.1.0")
+        .orElse("0.2.0")
         .get()
     val kotlinWinRTGroup = providers.gradleProperty("kotlinWinRT.group")
         .orElse("io.github.compose-fluent")
@@ -42,8 +43,8 @@ apply<KotlinWindowsToolkitPlugin>()
 // application stages the runtime of each package that any library declares: the components
 // keep that to what WinUI needs. WinUI brings Foundation and InteractiveExperiences (the
 // Microsoft.UI.* namespaces); DWriteCore is the text engine of WinUI 3.
-val winuiWindowsAppSdkWinUiVersion = "2.2.1"
-val winuiWindowsAppSdkDWriteVersion = "2.1.0"
+val winuiWindowsAppSdkWinUiVersion = "2.7.2"
+val winuiWindowsAppSdkDWriteVersion = "2.7.2"
 val winuiWindowsSdkVersion = providers.gradleProperty("skiko.winui.windowsSdkVersion")
     .orElse("10.0.26100.0")
 val winuiWindowsSdkRoot = providers.gradleProperty("skiko.winui.windowsSdkRoot")
@@ -172,12 +173,8 @@ val skipProjectionGeneration = providers.gradleProperty("skiko.winui.skipProject
     .map(String::toBoolean)
     .orElse(false)
 val kotlinWinRTAuthoringScannerRuntime = configurations.detachedConfiguration(
-    dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.0")
+    dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.20")
 )
-val kotlinWinRTArtifactVersion = providers.gradleProperty("kotlinWinRT.version")
-    .orElse("0.1.0")
-val kotlinWinRTArtifactGroup = providers.gradleProperty("kotlinWinRT.group")
-    .orElse("io.github.compose-fluent")
 val winuiProjectionTypes = listOf(
     "Microsoft.UI.Xaml.Application",
     "Microsoft.UI.Xaml.FrameworkElement",
@@ -370,15 +367,6 @@ extensions.configure<KotlinMultiplatformExtension>("kotlin") {
                     implementation(kotlin("test"))
                 }
             }
-            // Outside the kotlin-winrt build, the toolkit plugin gives its standalone Native
-            // projection compilation the JVM runtime jars it was loaded with, which carry no
-            // KLIBs. Resolve the runtime modules the generated projections import instead.
-            matching { it.name == "winuiMingwWinRTProjection" }.configureEach {
-                dependencies {
-                    implementation("${kotlinWinRTArtifactGroup.get()}:winrt-runtime:${kotlinWinRTArtifactVersion.get()}")
-                    implementation("${kotlinWinRTArtifactGroup.get()}:winrt-authoring:${kotlinWinRTArtifactVersion.get()}")
-                }
-            }
         }
     }
 }
@@ -437,13 +425,6 @@ tasks.register("writeWinuiMingwSkiaBridgeCInteropDef") {
 tasks.matching { it.name == "cinteropWinuiMingwSkiaBridgeWinuiMingw" }.configureEach {
     dependsOn("writeWinuiMingwSkiaBridgeCInteropDef")
     inputs.dir(winuiMingwSkikoBridgeCInteropLibDir)
-}
-
-// The toolkit plugin puts the WinRT projection KLIB on the main source set's dependencies
-// without a producer edge, and only orders the metadata transforms after its compilation.
-// The cinterop tasks resolve the same dependencies, so they need that ordering as well.
-tasks.matching { it.name.startsWith("cinterop") && it.name.endsWith("WinuiMingw") }.configureEach {
-    mustRunAfter("compileWinRTProjectionKotlinWinuiMingw")
 }
 
 tasks.register("copyWinuiMingwSkikoBridgeRuntime") {

@@ -7,7 +7,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.provider.Provider
 
 plugins {
-    kotlin("multiplatform") version "2.4.0"
+    kotlin("multiplatform") version "2.4.20"
     id("io.github.compose-fluent.windows-toolkit")
 }
 
@@ -44,7 +44,7 @@ val winuiMingwEnabled = providers.gradleProperty("skiko.winui.mingw.enabled")
     .map(String::toBoolean)
     .orElse(true)
 val kotlinWinRTVersion = providers.gradleProperty("kotlinWinRT.version")
-    .orElse("0.1.0")
+    .orElse("0.2.0")
 val kotlinWinRTGroup = providers.gradleProperty("kotlinWinRT.group")
     .orElse("io.github.compose-fluent")
 val skikoWinuiWindowsRuntimeJarProvider = providers.gradleProperty("skiko.winui.windowsRuntimeJar")
@@ -66,7 +66,7 @@ val winuiMingwExecutableBaseName = "skia-winui-sample"
 // The toolkit plugin stages one application layout per Kotlin variant.
 val winuiMingwDebugLayoutDir =
     layout.buildDirectory.dir("kotlin-winrt/application-layout/winuiMingw_main_debugExecutable/package")
-val sampleWindowsAppSdkVersion = "2.2.0"
+val sampleWindowsAppSdkVersion = "2.7.2"
 val sampleWindowsSdkVersion = providers.gradleProperty("skiko.winui.windowsSdkVersion")
     .orElse("10.0.26100.0")
 // skiko-winui-mingw links against the Skia bridge DLL, and Skia loads its ICU data from the
@@ -145,15 +145,6 @@ kotlin {
                 }
             }
         }
-    }
-}
-
-// The toolkit plugin does not regenerate the WinRT types that skiko-winui already projects, but it
-// only puts project dependencies on the classpath of its projection compilations. skiko-winui is
-// an external module here, so add it to that classpath explicitly.
-configurations.matching { it.name == "kotlinWinRTProjectionWinuiJvmCompileClasspath" }.configureEach {
-    skikoWinuiCommonDependencyNotations.forEach { notation ->
-        dependencies.add(project.dependencies.create(notation))
     }
 }
 
