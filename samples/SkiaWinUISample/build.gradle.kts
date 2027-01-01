@@ -14,6 +14,7 @@ plugins {
 apply(from = "../skiko-winui-sample-dependencies.gradle.kts")
 
 repositories {
+    maven(layout.projectDirectory.dir("../../skiko/build/repo"))
     mavenLocal {
         content {
             includeModule("io.github.compose-fluent", "skiko-winui")
@@ -22,7 +23,6 @@ repositories {
             includeModule("io.github.compose-fluent", "skiko-winui-mingw-runtime")
         }
     }
-    maven(layout.projectDirectory.dir("../../skiko/build/repo"))
     mavenCentral()
     maven("https://central.sonatype.com/repository/maven-snapshots/") {
         mavenContent {
@@ -65,7 +65,7 @@ val skikoWinuiMingwRuntimeAssetPath = "winui-mingw/windows-x64"
 val winuiMingwExecutableBaseName = "skia-winui-sample"
 // The toolkit plugin stages one application layout per Kotlin variant.
 val winuiMingwDebugLayoutDir =
-    layout.buildDirectory.dir("kotlin-winrt/application-layout/winuiMingw_main_debugExecutable/package")
+    layout.buildDirectory.dir("kotlin-winrt/packages/winuiMingw_main_debugExecutable/loose/default")
 val sampleWindowsAppSdkVersion = "2.7.2"
 val sampleWindowsSdkVersion = providers.gradleProperty("skiko.winui.windowsSdkVersion")
     .orElse("10.0.26100.0")
@@ -162,7 +162,8 @@ extensions.configure<WindowsExtension>("windows") {
     }
     packageReferences {
         windowsSdk(sampleWindowsSdkVersion.get(), includeExtensions = false, generateProjection = true)
-        nugetPackage("Microsoft.WindowsAppSDK", sampleWindowsAppSdkVersion) {
+        nugetPackage("Microsoft.WindowsAppSDK.DWrite", sampleWindowsAppSdkVersion)
+        nugetPackage("Microsoft.WindowsAppSDK.WinUI", sampleWindowsAppSdkVersion) {
             generateProjection = true
         }
         listOf(
@@ -293,7 +294,7 @@ tasks.register("verifySkikoWinuiMingwSampleRuntime") {
     dependsOn("stageWinAppPackageWinuiMingwMainDebugExecutable")
     doLast {
         val layoutDir = winuiMingwDebugLayoutDir.get().asFile
-        layoutDir.resolve("$winuiMingwExecutableBaseName.exe")
+        layoutDir.resolve("SkiaWinUISample.exe")
             .takeIf(File::isFile)
             ?: throw GradleException(
                 "WinUI mingw sample executable is missing in $layoutDir. " +
@@ -323,7 +324,7 @@ fun TaskContainer.registerWinuiMingwSampleTask(
     dependsOn("verifySkikoWinuiMingwSampleRuntime")
     doFirst {
         val layoutDir = winuiMingwDebugLayoutDir.get().asFile
-        val executableFile = layoutDir.resolve("$winuiMingwExecutableBaseName.exe")
+        val executableFile = layoutDir.resolve("SkiaWinUISample.exe")
         workingDir(layoutDir)
         if (autoExit) {
             environment("SKIKO_WINUI_SAMPLE_AUTO_EXIT", "true")
@@ -334,3 +335,16 @@ fun TaskContainer.registerWinuiMingwSampleTask(
 
 tasks.registerWinuiMingwSampleTask("runWinuiMingwSample")
 tasks.registerWinuiMingwSampleTask("runWinuiMingwSampleSmoke", autoExit = true)
+
+if (winuiMingwEnabled.get() && !skikoWinuiUseLocalProject.get()) {
+    extra["skikoNativeCoordinates"] = "io.github.compose-fluent:skiko-winui-mingw:${skikoWinuiVersion.get()}"
+    apply(from = "../skiko-native-interop.gradle.kts")
+}
+
+afterEvaluate {
+    configurations.findByName("skikoInterops")?.let { interops ->
+        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink>().configureEach {
+            libraries.from(interops)
+        }
+    }
+}
