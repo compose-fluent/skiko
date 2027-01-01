@@ -23,7 +23,13 @@ when substituting the fork. The XAML host owns the UI thread and panel lifetime.
 ## Limitations
 
 The UWP bridge uses the Windows SDK SwapChainPanel interface and XAML input.
-Desktop HWND touchpad hooks are unavailable. A desktop Native test does not
-verify packaged activation, rendering, accessibility or Windows Store eligibility.
-The prebuilt Skia and Kotlin/Native binaries still import desktop APIs. Validate
-the packaged application and resolve restricted imports before distribution.
+Desktop HWND touchpad hooks are unavailable. The UWP Native sample passed
+development AppX activation, drawing and resizing inside AppContainer on
+Windows x64. Both WinUI sample hosts passed the same visual checks.
+For Native projects using Kotlin/WinRT 0.2.0, follow the sample builds and
+`samples/skiko-native-interop.gradle.kts` to include the two published
+cinterop classifiers during linking. The toolkit demand variant omits them.
+
+The prebuilt Skia and Kotlin/Native binaries still import desktop APIs.
+Store certification, signed MSIX deployment and Compose application testing
+remain open.

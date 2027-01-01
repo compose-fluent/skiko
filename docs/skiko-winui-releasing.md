@@ -163,8 +163,8 @@ Keep these existing repository secrets configured:
   username and password.
 - `MAVEN_GPG_KEY_ID` / `MAVEN_GPG_KEY_ARMOR` / `MAVEN_GPG_KEY_PASSWORD`: PGP signing.
 
-Resolve the AppContainer issues in the validation record before publishing
-UWP support. Review the final release source, verify the branch destination
+Review the AppContainer results and outstanding Store checks in the validation
+record before publishing UWP support. Review the final release source, verify the branch destination
 and push the release branch for a manual rehearsal with publishing disabled.
 The release workflow compares the two JVM APIs with the official Skiko jar.
 After signing credentials and runtime checks are confirmed, tag the reviewed

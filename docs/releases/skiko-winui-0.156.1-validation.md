@@ -86,10 +86,10 @@ llvm-nm --undefined-only skiko/build/uwp/native/winuiMingw/windowsX64/skiko-winu
 The UWP bridge excludes the desktop pointer hooks. The Skia DLL has the
 AppContainer flag and omits WGL. Its linked dependencies still import USER32,
 WINMM, LoadLibraryW and CreateFileA. The Kotlin/Native shared library imports
-LoadLibraryA and lacks the AppContainer flag. Rebuild or replace incompatible
-dependencies, then validate an MSIX inside AppContainer with the Windows App
-Certification Kit. Exercise panel activation, resize, input, accessibility,
-suspend/resume and teardown. These checks remain open. JVM startup in UWP is
+LoadLibraryA and lacks the AppContainer flag. These imports did not block
+the development package on the test PC. Check signed packages with the Windows
+App Certification Kit before Store distribution. Broader input, accessibility
+and suspend/resume coverage is still needed. JVM startup in UWP is
 blocked by OpenJDK WindowsPath.toRealPath().
 
 ## Local results
@@ -109,7 +109,8 @@ NuGet executable was on PATH via `.agent_tmp/tools`.
 | BuildRepo publication with release versions | Both passed. Nine publications in total. |
 | Public Skia signatures and descriptors | 397 upstream classes and companions per JVM jar. Zero differences. |
 | Unsigned bundle | Passed with dryRun=true and publishable=false |
-| UWP packaged launch, Store certification, Compose application | Not run |
+| UWP development package activation and rendering | Passed inside AppContainer |
+| Store certification and Compose application | Not run |
 | Signed bundle, remote CI and uploads | Not run |
 
 The initial combined release and Native test run failed to link the test-only
@@ -117,3 +118,39 @@ symbols. The separate commands above passed. Kotlin/Native generated api.cpp
 emitted C99 initializer warnings. The ABI comparison covers public Skia JVM
 signatures and descriptors only. It does not verify Compose rendering or
 Kotlin/Native consumer compatibility.
+
+## End-to-end sample runs
+
+The following commands used the local BuildRepo publications. No included
+Skiko project or runtime jar override was supplied. The NuGet CLI was on PATH.
+
+```powershell
+.\gradlew.bat -p samples/SkiaWinUISample '-Pskiko.winui.version=0.156.1-alpha01' '-Pskiko.winui.mingw.enabled=true' --max-workers=3 --console=plain runWinAppHostWinuiJvmMain
+.\gradlew.bat -p samples/SkiaWinUISample '-Pskiko.winui.version=0.156.1-alpha01' '-Pskiko.winui.mingw.enabled=true' --max-workers=3 --console=plain runWinuiMingwSample
+.\gradlew.bat -p samples/SkiaUwpSample '-Pskiko.winui.version=0.156.1-alpha01' '-Pskiko.winui.mingw.enabled=true' --max-workers=3 --console=plain runWinAppPackageMingwX64MainDebugExecutable --detach
+```
+
+Both WinUI processes exited successfully after closing the window. The UWP
+runner registered and activated `io.github.composefluent.skikouwp.dev_550h5bf72rwtg!App`.
+GetTokenInformation(TokenIsAppContainer) returned 1 for PID 5800. Windows
+reported the development package status as Ok. Closing the window removed
+the process. No sample crash events were found in the application log.
+
+| Sample | Normal and maximized PNG files under .agent_tmp/screenshots/ | Visual result |
+| --- | --- | --- |
+| WinUI JVM | winui-jvm.png, winui-jvm-resized.png | DIRECT3D and JRE text, animated red and black clocks, grid grows on maximize |
+| WinUI mingwX64 | winui-mingw.png, winui-mingw-resized.png | Same grid with Kotlin/Native label and moving hands |
+| UWP mingwX64 | uwp-mingw.png, uwp-mingw-resized.png | Text updated from 1200 x 900 to 2457 x 1302. Centered teal circle and animated gold circle on navy |
+
+Window captures were converted from the capture tool's JPEG to PNG. They
+record logical dimensions on one high-DPI display. Circles stayed round,
+labels remained readable and no blank or corrupted canvas was visible after
+the fixes. Cross-monitor DPI transitions were not tested.
+
+The initial JVM window was white until resize and its relative font path
+failed to produce labels. The final WinUI sample uses an opaque background,
+no Mica and the system Segoe UI font. Native consumers explicitly resolve
+both published cinterop classifiers with the demand attribute in
+`samples/skiko-native-interop.gradle.kts`. Without this step the 0.2.0
+demand variant omitted the Skia bridge import library. The WinUI Native
+runner also uses the toolkit's current loose layout and executable name.
