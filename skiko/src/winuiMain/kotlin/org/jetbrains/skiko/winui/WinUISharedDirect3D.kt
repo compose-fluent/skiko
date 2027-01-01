@@ -116,19 +116,18 @@ internal class WinUISharedDirect3D private constructor(
         }
 
         /**
-         * A native device for [panelPointer]: on the Direct3D device of the calling thread when it
+         * A native device for a layer: on the Direct3D device of the calling thread when it
          * has one, else on a new device of the preferred adapter.
          */
         fun acquire(
             bridge: WinUIDirect3DRenderBridge,
-            panelPointer: WinUINativePointer,
             createDevice: () -> WinUINativePointer,
         ): Pair<WinUISharedDirect3D, WinUINativePointer> {
             val threadId = winuiCurrentThreadId()
             val existing = winuiSynchronized(lock) { byThread[threadId]?.takeIf { it.members.isNotEmpty() } }
                 ?.takeIf { isSharingEnabled }
             if (existing != null) {
-                val device = bridge.createDirectXDeviceSharing(existing.members.first(), panelPointer)
+                val device = bridge.createDirectXDeviceSharing(existing.members.first())
                 if (device != WinUINullPointer) {
                     winuiSynchronized(lock) { existing.members += device }
                     return existing to device

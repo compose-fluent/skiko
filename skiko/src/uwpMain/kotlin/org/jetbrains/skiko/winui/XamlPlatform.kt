@@ -27,7 +27,11 @@ internal typealias AutomationPeer = windows.ui.xaml.automation.peers.AutomationP
 internal typealias AutomationStructureChangeType = windows.ui.xaml.automation.peers.AutomationStructureChangeType
 internal typealias PatternInterface = windows.ui.xaml.automation.peers.PatternInterface
 internal typealias Grid = windows.ui.xaml.controls.Grid
-internal typealias SwapChainPanel = windows.ui.xaml.controls.SwapChainPanel
+internal typealias XamlRoot = windows.ui.xaml.XamlRoot
+internal typealias SolidColorBrush = windows.ui.xaml.media.SolidColorBrush
+internal typealias ElementCompositionPreview = windows.ui.xaml.hosting.ElementCompositionPreview
+internal typealias ICompositionSurface = windows.ui.composition.ICompositionSurface
+internal typealias CompositionStretch = windows.ui.composition.CompositionStretch
 internal typealias CharacterReceivedRoutedEventArgs = windows.ui.xaml.input.CharacterReceivedRoutedEventArgs
 internal typealias KeyEventHandler = windows.ui.xaml.input.KeyEventHandler
 internal typealias KeyRoutedEventArgs = windows.ui.xaml.input.KeyRoutedEventArgs
@@ -35,8 +39,9 @@ internal typealias PointerEventHandler = windows.ui.xaml.input.PointerEventHandl
 internal typealias PointerRoutedEventArgs = windows.ui.xaml.input.PointerRoutedEventArgs
 internal typealias CompositionTarget = windows.ui.xaml.media.CompositionTarget
 
-// Windows SDK windows.ui.xaml.media.dxinterop.h, ISwapChainPanelNative
-internal const val swapChainPanelNativeId = "F92F19D2-3ADE-45A6-A20C-F6F1EA90554B"
+// windows.ui.composition.interop.h, ICompositorInterop
+internal const val compositorInteropId = "25297D5C-3AD4-4C9C-B5CF-E36A38512330"
+internal const val isUwpCompositor = true
 
 internal fun PointerPoint.winuiDeviceType(): WinUIPointerDeviceType =
     pointerDevice?.pointerDeviceType?.toWinUIDeviceType() ?: WinUIPointerDeviceType.UNKNOWN

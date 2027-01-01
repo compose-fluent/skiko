@@ -6,7 +6,7 @@ import windows.foundation.Size
 
 internal interface WinUISkiaHost {
     val component: FrameworkElement
-    val renderPanel: SwapChainPanel
+    val renderHost: FrameworkElement
     val automationPeerCreateCount: Int
 
     fun bindLayer(layer: WinUISkiaLayer)
@@ -15,7 +15,10 @@ internal interface WinUISkiaHost {
 class WinUISkiaHostPanel : Grid(), WinUISkiaHost {
     override val component: FrameworkElement by lazy { wrapForFocus(this) }
 
-    override val renderPanel: SwapChainPanel = SwapChainPanel()
+    override val renderHost: FrameworkElement = Grid().apply {
+        background = SolidColorBrush(windows.ui.Color())
+        isHitTestVisible = true
+    }
 
     internal var automationPeerCreatedCount: Int = 0
         private set
@@ -26,11 +29,7 @@ class WinUISkiaHostPanel : Grid(), WinUISkiaHost {
     private var layer: WinUISkiaLayer? = null
 
     init {
-        // 8bb9b640: after resize, a full-size opaque SwapChainPanel can be promoted to an
-        // independent opaque composition path that ignores DXGI_ALPHA_MODE_PREMULTIPLIED
-        // and breaks MicaBackdrop/DesktopAcrylicBackdrop. Keep opacity just below 1.
-        renderPanel.opacity = 0.999999
-        children.add(renderPanel)
+        children.add(renderHost)
     }
 
     override fun bindLayer(layer: WinUISkiaLayer) {
@@ -46,12 +45,12 @@ class WinUISkiaHostPanel : Grid(), WinUISkiaHost {
     }
 
     override fun measureOverride(availableSize: Size): Size {
-        renderPanel.measure(availableSize)
+        renderHost.measure(availableSize)
         return availableSize
     }
 
     override fun arrangeOverride(finalSize: Size): Size {
-        renderPanel.arrange(Rect(0f, 0f, finalSize.width, finalSize.height))
+        renderHost.arrange(Rect(0f, 0f, finalSize.width, finalSize.height))
         return finalSize
     }
 }

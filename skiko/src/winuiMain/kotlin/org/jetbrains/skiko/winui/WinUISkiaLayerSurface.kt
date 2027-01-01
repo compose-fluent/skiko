@@ -6,7 +6,9 @@ import org.jetbrains.skiko.SkikoRenderDelegate
 
 interface WinUISkiaLayerSurface : AutoCloseable {
     val component: FrameworkElement
-    val renderPanel: SwapChainPanel
+    val renderHost: FrameworkElement
+    /** Blend with the window backdrop. Changing this recreates the swap chain on the next frame. */
+    var transparency: Boolean
     var renderDelegate: SkikoRenderDelegate?
     var inputHandler: WinUIInputHandler?
     var accessibilityInfo: WinUIAccessibilityInfo

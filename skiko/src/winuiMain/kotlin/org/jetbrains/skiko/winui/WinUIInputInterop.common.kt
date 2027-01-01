@@ -30,12 +30,12 @@ internal interface WinUIInputInterop : AutoCloseable {
     fun notifyTextInputLayoutChanged()
 }
 
-internal fun createWinUIInputInterop(layer: WinUISkiaLayer, panel: SwapChainPanel): WinUIInputInterop =
+internal fun createWinUIInputInterop(layer: WinUISkiaLayer, panel: FrameworkElement): WinUIInputInterop =
     WinUIInputInteropCommon(layer, panel)
 
 internal class WinUIInputInteropCommon(
     private val layer: WinUISkiaLayer,
-    private val panel: SwapChainPanel,
+    private val panel: FrameworkElement,
 ) : WinUIInputInterop {
     private val eventTokens = mutableListOf<WinUIInputEventToken>()
     private val keyboardModifiers = WinUIKeyboardModifierState()
@@ -235,7 +235,7 @@ internal class WinUIInputInteropCommon(
 
 private class WinUITextCompositionInterop(
     private val layer: WinUISkiaLayer,
-    private val panel: SwapChainPanel,
+    private val panel: FrameworkElement,
     private val modifiers: () -> WinUIKeyModifiers,
 ) : AutoCloseable {
     private val eventTokens = mutableListOf<WinUIInputEventToken>()

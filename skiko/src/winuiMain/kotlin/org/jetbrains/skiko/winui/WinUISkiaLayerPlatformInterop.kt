@@ -1,69 +1,106 @@
 package org.jetbrains.skiko.winui
 
-import io.github.composefluent.winrt.runtime.ComObjectReference
 import io.github.composefluent.winrt.runtime.Guid
+import io.github.composefluent.winrt.runtime.IUnknownReference
+import io.github.composefluent.winrt.runtime.InternalWinRTApi
+import io.github.composefluent.winrt.runtime.RawComPtr
+import windows.foundation.numerics.Vector2
+import windows.foundation.numerics.Vector3
 
-@OptIn(io.github.composefluent.winrt.runtime.InternalWinRTApi::class)
 internal class WinUISkiaLayerPlatformInterop(
     layer: WinUISkiaLayer,
-    private val panel: SwapChainPanel,
+    host: FrameworkElement,
 ) : AutoCloseable {
-    private val panelNativeReference: ComObjectReference
+    private val binding: WinUICompositionBinding
     private val renderer: WinUIDirect3DRenderer
-    private var isDisposed = false
 
     init {
         prepareWinUIDirect3DRenderBridge()
-        panelNativeReference = panel.nativeObject.queryInterface(SWAP_CHAIN_PANEL_NATIVE_IID).getOrElse { cause ->
-            throw WinUIRenderException(
-                "Failed to query ISwapChainPanelNative from WinUI SwapChainPanel.",
-                cause,
-            )
-        }
-        renderer = WinUIDirect3DRenderer(
-            layer = layer,
-            bridge = winuiDirect3DRenderBridge(),
-            panelPointer = winuiNativePointer(panelNativeReference.pointer.value),
-        )
+        binding = WinUICompositionBinding(host)
+        renderer = WinUIDirect3DRenderer(layer, winuiDirect3DRenderBridge(), binding)
     }
 
     val direct3DInterop: WinUIDirect3DInterop?
         get() = renderer.direct3DInterop
 
-    // Keep the original JVM descriptor for callers without a frame scale snapshot.
-    fun render(width: Int, height: Int, contentScale: Float, throttledToVsync: Boolean): WinUIPlatformRenderResult =
-        render(width, height, contentScale, panel.compositionScaleX, panel.compositionScaleY, throttledToVsync)
+    fun resize(width: Int, height: Int) = binding.resize(width, height)
 
-    fun render(
-        width: Int,
-        height: Int,
-        contentScale: Float,
-        contentScaleX: Float,
-        contentScaleY: Float,
-        throttledToVsync: Boolean,
-    ): WinUIPlatformRenderResult {
-        check(!isDisposed) { "WinUISkiaLayer is disposed" }
-        return renderer.render(
-            width = width,
-            height = height,
-            contentScale = contentScale,
-            contentScaleX = contentScaleX,
-            contentScaleY = contentScaleY,
-            throttledToVsync = throttledToVsync,
-        )
+    fun render(width: Int, height: Int, contentScale: Float, throttledToVsync: Boolean) =
+        renderer.render(width, height, contentScale, throttledToVsync)
+
+    override fun close() = renderer.close()
+}
+
+/** The visual and brush live with the host. Only the surface follows the DXGI swap chain. */
+@OptIn(InternalWinRTApi::class)
+internal class WinUICompositionBinding(private val host: FrameworkElement) : AutoCloseable {
+    private val compositor = ElementCompositionPreview.getElementVisual(host).compositor
+    private val interop = compositor.nativeObject.queryInterface(Guid(compositorInteropId)).getOrThrow()
+    val pointer = winuiNativePointer(interop.pointer.value)
+    private val brush = compositor.createSurfaceBrush().apply {
+        stretch = CompositionStretch.None
+        horizontalAlignmentRatio = 0f
+        verticalAlignmentRatio = 0f
+    }
+    private val sprite = compositor.createSpriteVisual().also {
+        it.brush = brush
+        ElementCompositionPreview.setElementChildVisual(host, it)
+    }
+    private var surface: IUnknownReference? = null
+
+    // A full-window rectangular swap chain can bypass backdrop blending even at
+    // PREMULTIPLIED. A non-rectangular clip keeps transparent content composited.
+    // Its one-pixel arcs lie outside the image, including the four corner pixels.
+    private val blendBounds = compositor.createRoundedRectangleGeometry().apply {
+        offset = Vector2(-0.5f, -0.5f)
+        cornerRadius = Vector2(1f, 1f)
+    }
+    private val blendClip = compositor.createGeometricClip(blendBounds)
+
+    fun resize(width: Int, height: Int) {
+        sprite.size = Vector2(width.toFloat(), height.toFloat())
+        blendBounds.size = Vector2(width + 1f, height + 1f)
+    }
+
+    fun setScale(scale: Float) {
+        // Stretch.None clips to the sprite before applying brush scale. Keep both
+        // in pixels and convert the entire sprite to host DIPs at its top-left.
+        sprite.scale = Vector3(1f / scale, 1f / scale, 1f)
+    }
+
+    fun bind(ownedPointer: Long, transparent: Boolean) {
+        val reference = IUnknownReference(RawComPtr(ownedPointer), ICompositionSurface.IID)
+        try {
+            sprite.clip = if (transparent) blendClip else null
+            brush.surface = ICompositionSurface.wrap(reference)
+            surface = reference
+        } catch (failure: Throwable) {
+            reference.close()
+            throw failure
+        }
+    }
+
+    fun unbind() {
+        brush.surface = null
+        surface?.close()
+        surface = null
     }
 
     override fun close() {
-        if (isDisposed) {
-            return
-        }
-        renderer.close()
-        panelNativeReference.close()
-        isDisposed = true
-    }
-
-    private companion object {
-        private val SWAP_CHAIN_PANEL_NATIVE_IID = Guid(swapChainPanelNativeId)
+        ElementCompositionPreview.setElementChildVisual(host, null)
+        sprite.clip = null
+        sprite.brush = null
+        // Projected close() invokes IClosable. Release the owned COM references as well.
+        sprite.close()
+        sprite.nativeObject.close()
+        blendClip.close()
+        blendClip.nativeObject.close()
+        blendBounds.close()
+        blendBounds.nativeObject.close()
+        unbind()
+        brush.close()
+        brush.nativeObject.close()
+        interop.close()
     }
 }
 

@@ -6,6 +6,8 @@ import io.github.composefluent.winrt.runtime.WinAppPackageIdentity
 import io.github.composefluent.winrt.runtime.WinAppHostScope
 import io.github.composefluent.winrt.runtime.WindowsAppSdkDeploymentMode
 import io.github.composefluent.winrt.runtime.asWinRT
+import microsoft.ui.composition.CompositionSurfaceBrush
+import microsoft.ui.composition.SpriteVisual
 import microsoft.ui.dispatching.DispatcherQueueTimer
 import microsoft.ui.xaml.Application
 import microsoft.ui.xaml.FrameworkElement
@@ -19,7 +21,6 @@ import microsoft.ui.xaml.automation.peers.AutomationNavigationDirection
 import microsoft.ui.xaml.automation.peers.AutomationStructureChangeType
 import microsoft.ui.xaml.automation.peers.FrameworkElementAutomationPeer
 import microsoft.ui.xaml.automation.peers.PatternInterface
-import microsoft.ui.xaml.controls.SwapChainPanel
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PixelGeometry
@@ -113,9 +114,6 @@ private class SmokeSession(
 
     fun launch() {
         println("skiko-winui-smoke: launched")
-        println("skiko-winui-smoke: create raw panel")
-        SwapChainPanel()
-        println("skiko-winui-smoke: raw panel created")
         println("skiko-winui-smoke: load skiko native")
         Library.staticLoad()
         println("skiko-winui-smoke: skiko native loaded")
@@ -265,6 +263,20 @@ private class SmokeSession(
         focusTimer = timer
         timer.interval = 16.milliseconds
         timer.isRepeating = true
+        fun compositionObjects(): List<IWinRTObject> {
+            val sprite = checkNotNull(ElementCompositionPreview.getElementChildVisual(skiaLayer.renderHost))
+                .asWinRT<SpriteVisual>()
+            val brush = checkNotNull(sprite.brush).asWinRT<CompositionSurfaceBrush>()
+            check(sprite.opacity == 1f && brush.stretch == CompositionStretch.None)
+            check(brush.horizontalAlignmentRatio == 0f && brush.verticalAlignmentRatio == 0f)
+            check(brush.scale.x == 1f && brush.scale.y == 1f)
+            check(sprite.scale.x == 1f / skiaLayer.contentScale && sprite.scale.y == sprite.scale.x)
+            check(sprite.size.x == skiaLayer.renderDiagnostics.lastRenderedState?.scaledWidth?.toFloat())
+            check(sprite.size.y == skiaLayer.renderDiagnostics.lastRenderedState?.scaledHeight?.toFloat())
+            check((sprite.clip != null) == skiaLayer.transparency)
+            return listOf(sprite, brush, checkNotNull(brush.surface) as IWinRTObject)
+        }
+        var initialObjects = emptyList<IWinRTObject>()
         var stage = 0
         var pacedVersion = 0L
         var ticks = 0
@@ -297,6 +309,7 @@ private class SmokeSession(
                         if (renderCount < 1) {
                             return@tickHandler
                         }
+                        initialObjects = compositionObjects()
                         println("skiko-winui-smoke: resize panel")
                         frameworkElement.width = RESIZED_WIDTH
                         frameworkElement.height = RESIZED_HEIGHT
@@ -330,14 +343,34 @@ private class SmokeSession(
                     3 -> {
                         val diagnostics = skiaLayer.renderDiagnostics
                         if (diagnostics.lastRenderedState?.logicalWidth != SHRUNK_WIDTH.toFloat()) return@tickHandler
+                        initialObjects.zip(compositionObjects()).forEach { (before, after) ->
+                            check(before.nativeObject.sameIdentity(after.nativeObject))
+                        }
+                        initialObjects = emptyList()
+                        check(skiaLayer.transparency && skiaLayer.renderHost.opacity == 1.0)
                         pacedVersion = diagnostics.renderVersion
-                        skiaLayer.needRender(throttledToVsync = true)
-                        stage = 4
+                        skiaLayer.transparency = false
+                        stage = 9
+                    }
+                    9, 10 -> {
+                        val diagnostics = skiaLayer.renderDiagnostics
+                        if (diagnostics.renderVersion == pacedVersion) return@tickHandler
+                        check(diagnostics.lastPlatformResult?.swapChainCreated == true)
+                        compositionObjects()
+                        pacedVersion = diagnostics.renderVersion
+                        if (stage == 9) {
+                            skiaLayer.transparency = true
+                            stage = 10
+                        } else {
+                            skiaLayer.needRender(throttledToVsync = true)
+                            stage = 4
+                        }
                     }
                     in 4..8 -> {
                         val diagnostics = skiaLayer.renderDiagnostics
                         if (diagnostics.renderVersion == pacedVersion) return@tickHandler
                         check(diagnostics.lastPlatformResult?.throttledToVsync == true)
+                        check(diagnostics.lastPlatformResult?.swapChainCreated == false)
                         // Exercise both buffers and reuse them without a resize or CPU sync.
                         if (stage < 8) {
                             pacedVersion = diagnostics.renderVersion

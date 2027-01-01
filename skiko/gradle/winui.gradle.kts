@@ -223,7 +223,20 @@ val winuiProjectionTypes = listOf(
     "Microsoft.UI.Xaml.Automation.Peers.PatternInterface",
     "Microsoft.UI.Xaml.Controls.Grid",
     "Microsoft.UI.Xaml.Controls.Panel",
-    "Microsoft.UI.Xaml.Controls.SwapChainPanel",
+    "Microsoft.UI.Xaml.XamlRoot",
+    "Microsoft.UI.Xaml.Hosting.ElementCompositionPreview",
+    "Microsoft.UI.Xaml.Media.SolidColorBrush",
+    "Windows.UI.Color",
+    "Windows.Foundation.Numerics.Vector2",
+    "Windows.Foundation.Numerics.Vector3",
+    "Microsoft.UI.Composition.CompositionRoundedRectangleGeometry",
+    "Microsoft.UI.Composition.CompositionGeometricClip",
+    "Microsoft.UI.Composition.Visual",
+    "Microsoft.UI.Composition.Compositor",
+    "Microsoft.UI.Composition.SpriteVisual",
+    "Microsoft.UI.Composition.CompositionSurfaceBrush",
+    "Microsoft.UI.Composition.CompositionStretch",
+    "Microsoft.UI.Composition.ICompositionSurface",
     "Microsoft.UI.Xaml.Controls.UIElementCollection",
     "Microsoft.UI.Dispatching.DispatcherQueue",
     "Microsoft.UI.Dispatching.DispatcherQueueTimer",
@@ -267,6 +280,7 @@ extensions.configure<WindowsExtension>("windows") {
                 it.endsWith(".MicaBackdrop") || it.endsWith(".WindowActivationState")
             }.forEach {
                 type(it.replace("Microsoft.UI.Xaml.", "Windows.UI.Xaml.")
+                    .replace("Microsoft.UI.Composition.", "Windows.UI.Composition.")
                     .replace("Microsoft.UI.Dispatching.", "Windows.System."))
             }
             type("Windows.Foundation.Metadata.ApiInformation")

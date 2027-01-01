@@ -2,6 +2,8 @@ package skia.uwp
 
 import org.jetbrains.skia.*
 import org.jetbrains.skiko.SkikoRenderDelegate
+import org.jetbrains.skiko.winui.WinUIInputHandler
+import org.jetbrains.skiko.winui.WinUIKeyEvent
 import org.jetbrains.skiko.winui.WinUISkiaLayer
 import org.jetbrains.skiko.winui.WinUISkiaLayerRenderDelegate
 import windows.applicationmodel.activation.LaunchActivatedEventArgs
@@ -13,8 +15,17 @@ class UWPApplication : Application() {
     override fun onLaunched(args: LaunchActivatedEventArgs?) {
         val window = checkNotNull(Window.current)
         layer.renderDelegate = WinUISkiaLayerRenderDelegate(layer, Scene())
+        layer.inputHandler = object : WinUIInputHandler {
+            override fun onKeyEvent(event: WinUIKeyEvent): Boolean {
+                if (!event.pressed || event.keyCode != 0x1B) return false // Escape
+                layer.close()
+                exit()
+                return true
+            }
+        }
         layer.attachTo(window)
         window.activate()
+        layer.requestFocus()
         layer.needRender(throttledToVsync = false)
         layer.startFrameScheduler()
     }

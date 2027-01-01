@@ -77,14 +77,12 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
 
     override external fun chooseAdapter(adapterPriority: Int): WinUINativePointer
 
-    override external fun createDirectXDeviceForSwapChainPanel(
+    override external fun createDirectXDevice(
         adapter: WinUINativePointer,
-        panelPointer: WinUINativePointer,
     ): WinUINativePointer
 
     override external fun createDirectXDeviceSharing(
         sourceDevice: WinUINativePointer,
-        panelPointer: WinUINativePointer,
     ): WinUINativePointer
 
     override external fun getAdapterPtr(device: WinUINativePointer): WinUINativePointer
@@ -93,7 +91,14 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
 
     override external fun getQueuePtr(device: WinUINativePointer): WinUINativePointer
 
-    override external fun initSwapChain(device: WinUINativePointer, width: Int, height: Int)
+    override external fun initSwapChain(
+        device: WinUINativePointer,
+        width: Int,
+        height: Int,
+        interop: WinUINativePointer,
+        uwp: Boolean,
+        transparent: Boolean,
+    ): Long
 
     override external fun initFence(device: WinUINativePointer)
 
@@ -106,12 +111,6 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
     override external fun present(device: WinUINativePointer, isVsyncEnabled: Boolean)
 
     override external fun resizeBuffers(device: WinUINativePointer, width: Int, height: Int)
-
-    override external fun setSwapChainTransform(
-        device: WinUINativePointer,
-        contentScaleX: Float,
-        contentScaleY: Float,
-    )
 
     override external fun disposeDevice(device: WinUINativePointer)
 

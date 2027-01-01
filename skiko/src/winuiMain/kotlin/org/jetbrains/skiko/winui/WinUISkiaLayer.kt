@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 /**
  * AWT-free Skiko layer hosted by WinUI.
  *
- * V1 is intentionally Direct3D-only and uses a WinUI SwapChainPanel as its platform component.
+ * Direct3D presents into a child composition visual below XAML overlays.
  */
 class WinUISkiaLayer(
     override var renderDelegate: SkikoRenderDelegate? = null,
@@ -25,13 +25,13 @@ class WinUISkiaLayer(
             invalidateAccessibility()
         }
 
+    private val uiThreadId = winuiCurrentThreadId()
     internal val dispatcherQueue: DispatcherQueue = currentXamlDispatcherQueue()
     private val hostPanel = createWinUISkiaHost()
-    override val renderPanel = hostPanel.renderPanel
-    private val panel = renderPanel
-    private val platformInterop = WinUISkiaLayerPlatformInterop(this, panel)
+    override val renderHost = hostPanel.renderHost
+    private val platformInterop = WinUISkiaLayerPlatformInterop(this, renderHost)
     internal val keyboardTarget = hostPanel.keyboardTarget()
-    private val inputInterop = createWinUIInputInterop(this, panel)
+    private val inputInterop = createWinUIInputInterop(this, renderHost)
     private val accessibilityInterop = WinUIAccessibilityInterop(hostPanel.component)
     private val accessibilityActionHandler: (WinUIAccessibilityActionRequest) -> Boolean = { request ->
         accessibilityProvider?.performAction(request) == true
@@ -46,7 +46,20 @@ class WinUISkiaLayer(
     private var attachedWindowBinding: WinUISkiaWindowBinding? = null
     private var standaloneFrameScheduler: WinUIFrameScheduler? = null
     private var sizeChangedToken: EventRegistrationToken? = null
-    private var compositionScaleChangedToken: EventRegistrationToken? = null
+    private var root: XamlRoot? = null
+    private var rootChangedToken: EventRegistrationToken? = null
+    private var rasterScale = 1f
+    private var hostWidth = 0f
+    private var hostHeight = 0f
+
+    override var transparency: Boolean = true
+        set(value) {
+            check(!isDisposed) { "WinUISkiaLayer is disposed" }
+            if (field == value) return
+            field = value
+            needRender(throttledToVsync = false)
+        }
+
     private var loadedToken: EventRegistrationToken? = null
     private var unloadedToken: EventRegistrationToken? = null
     private var drawScope: WinUILayerDrawScope? = null
@@ -78,13 +91,12 @@ class WinUISkiaLayer(
     init {
         hostPanel.bindLayer(this)
         hasLoadedForRender = hostPanel.component.isLoaded
-        sizeChangedToken = panel.sizeChanged.add(SizeChangedEventHandler { _, _ ->
+        observeRoot()
+        sizeChangedToken = renderHost.sizeChanged.add(SizeChangedEventHandler { _, _ ->
+            if (root == null) observeRoot()
+            updateHostSize()
             invalidateRender()
         })
-        compositionScaleChangedToken = panel.compositionScaleChanged.add { _, _ ->
-            // A single axis can change without changing max(scaleX, scaleY).
-            invalidateRender(scaleChanged = true)
-        }
         loadedToken = hostPanel.component.loaded.add(RoutedEventHandler { _, _ ->
             onLoaded()
         })
@@ -107,7 +119,7 @@ class WinUISkiaLayer(
         }
 
     override val contentScale: Float
-        get() = drawScope?.contentScale ?: maxOf(panel.compositionScaleX, panel.compositionScaleY)
+        get() = drawScope?.contentScale ?: rasterScale
 
     override val pixelGeometry: PixelGeometry
         get() = PixelGeometry.UNKNOWN
@@ -119,10 +131,10 @@ class WinUISkiaLayer(
         }
 
     override val width: Float
-        get() = logicalRenderWidth()
+        get() = hostWidth
 
     override val height: Float
-        get() = logicalRenderHeight()
+        get() = hostHeight
 
     override val focusState: WinUIFocusState
         get() = keyboardTarget.focusState.toWinUIFocusState()
@@ -166,7 +178,7 @@ class WinUISkiaLayer(
 
     override fun needRender(throttledToVsync: Boolean) {
         check(!isDisposed) { "WinUISkiaLayer is disposed" }
-        if (dispatcherQueue.hasThreadAccess && !isReadyForRender) {
+        if (winuiCurrentThreadId() == uiThreadId && !isReadyForRender) {
             renderRequestedWhileUnloaded = true
             return
         }
@@ -332,7 +344,7 @@ class WinUISkiaLayer(
     val direct3DInterop: WinUIDirect3DInterop?
         get() = if (isDisposed) null else platformInterop.direct3DInterop
 
-    private fun invalidateRender(scaleChanged: Boolean = false) {
+    private fun invalidateRender() {
         if (!isReadyForRender) {
             renderRequestedWhileUnloaded = true
             return
@@ -340,7 +352,7 @@ class WinUISkiaLayer(
         // Keep resize immediate, but let the queued frame sample the final dimensions of a burst.
         if (lastInvalidatedState != null) return
         val state = currentRenderState() ?: return
-        if (!scaleChanged && !renderRequestedWhileUnloaded && state == lastRenderedState) return
+        if (!renderRequestedWhileUnloaded && state == lastRenderedState) return
         renderRequestedWhileUnloaded = false
         lastInvalidatedState = state
         renderDispatcher.scheduleRender(throttledToVsync = false)
@@ -407,10 +419,9 @@ class WinUISkiaLayer(
         }
         detach()
         isDisposed = true
-        sizeChangedToken?.let(panel.sizeChanged::remove)
+        sizeChangedToken?.let(renderHost.sizeChanged::remove)
         sizeChangedToken = null
-        compositionScaleChangedToken?.let(panel.compositionScaleChanged::remove)
-        compositionScaleChangedToken = null
+        detachRoot()
         loadedToken?.let(hostPanel.component.loaded::remove)
         loadedToken = null
         unloadedToken?.let(hostPanel.component.unloaded::remove)
@@ -436,9 +447,7 @@ class WinUISkiaLayer(
             renderRequestedWhileUnloaded = true
             return
         }
-        val scaleX = panel.compositionScaleX
-        val scaleY = panel.compositionScaleY
-        val state = currentRenderState(maxOf(scaleX, scaleY))
+        val state = currentRenderState()
         if (state == null) {
             renderRequestedWhileUnloaded = true
             return
@@ -448,8 +457,6 @@ class WinUISkiaLayer(
                 width = state.scaledWidth,
                 height = state.scaledHeight,
                 contentScale = state.contentScale,
-                contentScaleX = scaleX,
-                contentScaleY = scaleY,
                 throttledToVsync = throttledToVsync,
             )
         } catch (throwable: Throwable) {
@@ -467,8 +474,8 @@ class WinUISkiaLayer(
     }
 
     private fun currentRenderState(scale: Float = contentScale): WinUILayerRenderState? {
-        val logicalWidth = logicalRenderWidth()
-        val logicalHeight = logicalRenderHeight()
+        val logicalWidth = hostWidth
+        val logicalHeight = hostHeight
         val scaledWidth = (logicalWidth * scale).roundToInt()
         val scaledHeight = (logicalHeight * scale).roundToInt()
         if (scaledWidth <= 0 || scaledHeight <= 0) {
@@ -489,9 +496,9 @@ class WinUISkiaLayer(
     private fun onLoaded() {
         if (!isDisposed) {
             hasLoadedForRender = true
-            if (renderRequestedWhileUnloaded) {
-                invalidateRender()
-            }
+            observeRoot()
+            updateHostSize()
+            invalidateRender()
         }
     }
 
@@ -499,24 +506,49 @@ class WinUISkiaLayer(
         if (isDisposed) {
             return
         }
+        detachRoot()
         hasLoadedForRender = false
         attachedWindowBinding?.stopFrameScheduler()
         standaloneFrameScheduler?.stop()
         renderRequestedWhileUnloaded = true
     }
 
-    private fun logicalRenderWidth(): Float =
-        hostPanel.component.width.toRenderableDimension()
-            ?: hostPanel.component.actualWidth.toFloat().takeIf { it > 0f }
-            ?: 0f
+    private fun updateHostSize() {
+        val width = renderHost.actualWidth.toFloat()
+        val height = renderHost.actualHeight.toFloat()
+        if (width == hostWidth && height == hostHeight) return
+        hostWidth = width
+        hostHeight = height
+        updateVisualSize()
+    }
 
-    private fun logicalRenderHeight(): Float =
-        hostPanel.component.height.toRenderableDimension()
-            ?: hostPanel.component.actualHeight.toFloat().takeIf { it > 0f }
-            ?: 0f
+    private fun updateVisualSize() {
+        platformInterop.resize((hostWidth * rasterScale).roundToInt(), (hostHeight * rasterScale).roundToInt())
+    }
 
-    private fun Double.toRenderableDimension(): Float? =
-        takeIf { !it.isNaN() && !it.isInfinite() && it > 0.0 }?.toFloat()
+    private fun observeRoot() {
+        detachRoot()
+        val current = renderHost.xamlRoot ?: return
+        root = current
+        rootChangedToken = current.changed.add { _, _ ->
+            if (updateScale(current)) invalidateRender()
+        }
+        updateScale(current)
+    }
+
+    private fun updateScale(current: XamlRoot): Boolean {
+        val scale = current.rasterizationScale.toFloat().takeIf { it.isFinite() && it > 0f } ?: 1f
+        if (scale == rasterScale) return false
+        rasterScale = scale
+        updateVisualSize()
+        return true
+    }
+
+    private fun detachRoot() {
+        rootChangedToken?.let { root?.changed?.remove(it) }
+        rootChangedToken = null
+        root = null
+    }
 
     private fun Any.toWinUIWindowOrNull(): Window? =
         runCatching { asWinRT<Window>() }.getOrNull()

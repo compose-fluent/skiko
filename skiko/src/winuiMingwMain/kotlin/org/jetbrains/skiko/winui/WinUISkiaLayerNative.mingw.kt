@@ -17,17 +17,15 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
     override fun chooseAdapter(adapterPriority: Int): WinUINativePointer =
         winuiChooseAdapter(adapterPriority)
 
-    override fun createDirectXDeviceForSwapChainPanel(
+    override fun createDirectXDevice(
         adapter: WinUINativePointer,
-        panelPointer: WinUINativePointer,
     ): WinUINativePointer =
-        winuiCreateDirectXDeviceForSwapChainPanel(adapter, panelPointer)
+        winuiCreateDirectXDevice(adapter)
 
     override fun createDirectXDeviceSharing(
         sourceDevice: WinUINativePointer,
-        panelPointer: WinUINativePointer,
     ): WinUINativePointer =
-        winuiCreateDirectXDeviceSharing(sourceDevice, panelPointer)
+        winuiCreateDirectXDeviceSharing(sourceDevice)
 
     override fun getAdapterPtr(device: WinUINativePointer): WinUINativePointer =
         winuiGetAdapterPtr(device)
@@ -38,12 +36,15 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
     override fun getQueuePtr(device: WinUINativePointer): WinUINativePointer =
         winuiGetQueuePtr(device)
 
-    override fun initSwapChain(device: WinUINativePointer, width: Int, height: Int) {
-        requireNativeSuccess(
-            operation = "skiko_winui_initSwapChain",
-            success = winuiInitSwapChain(device, width, height),
-        )
-    }
+    override fun initSwapChain(
+        device: WinUINativePointer,
+        width: Int,
+        height: Int,
+        interop: WinUINativePointer,
+        uwp: Boolean,
+        transparent: Boolean,
+    ): Long =
+        winuiInitSwapChain(device, width, height, interop, uwp, transparent)
 
     override fun initFence(device: WinUINativePointer) {
         requireNativeSuccess(
@@ -77,17 +78,6 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
         requireNativeSuccess(
             operation = "skiko_winui_resizeBuffers",
             success = winuiResizeBuffers(device, width, height),
-        )
-    }
-
-    override fun setSwapChainTransform(
-        device: WinUINativePointer,
-        contentScaleX: Float,
-        contentScaleY: Float,
-    ) {
-        requireNativeSuccess(
-            operation = "skiko_winui_setSwapChainTransform",
-            success = winuiSetSwapChainTransform(device, contentScaleX, contentScaleY),
         )
     }
 
@@ -146,16 +136,14 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
 @ExternalSymbolName("skiko_winui_chooseAdapter")
 private external fun winuiChooseAdapter(adapterPriority: Int): WinUINativePointer
 
-@ExternalSymbolName("skiko_winui_createDirectXDeviceForSwapChainPanel")
-private external fun winuiCreateDirectXDeviceForSwapChainPanel(
+@ExternalSymbolName("skiko_winui_createDirectXDevice")
+private external fun winuiCreateDirectXDevice(
     adapter: WinUINativePointer,
-    panelPointer: WinUINativePointer,
 ): WinUINativePointer
 
 @ExternalSymbolName("skiko_winui_createDirectXDeviceSharing")
 private external fun winuiCreateDirectXDeviceSharing(
     sourceDevice: WinUINativePointer,
-    panelPointer: WinUINativePointer,
 ): WinUINativePointer
 
 @ExternalSymbolName("skiko_winui_getAdapterPtr")
@@ -168,7 +156,14 @@ private external fun winuiGetDevicePtr(device: WinUINativePointer): WinUINativeP
 private external fun winuiGetQueuePtr(device: WinUINativePointer): WinUINativePointer
 
 @ExternalSymbolName("skiko_winui_initSwapChain")
-private external fun winuiInitSwapChain(device: WinUINativePointer, width: Int, height: Int): Boolean
+private external fun winuiInitSwapChain(
+    device: WinUINativePointer,
+    width: Int,
+    height: Int,
+    interop: WinUINativePointer,
+    uwp: Boolean,
+    transparent: Boolean,
+): Long
 
 @ExternalSymbolName("skiko_winui_initFence")
 private external fun winuiInitFence(device: WinUINativePointer): Boolean
@@ -187,13 +182,6 @@ private external fun winuiPresent(device: WinUINativePointer, isVsyncEnabled: Bo
 
 @ExternalSymbolName("skiko_winui_resizeBuffers")
 private external fun winuiResizeBuffers(device: WinUINativePointer, width: Int, height: Int): Boolean
-
-@ExternalSymbolName("skiko_winui_setSwapChainTransform")
-private external fun winuiSetSwapChainTransform(
-    device: WinUINativePointer,
-    contentScaleX: Float,
-    contentScaleY: Float,
-): Boolean
 
 @ExternalSymbolName("skiko_winui_disposeDevice")
 private external fun winuiDisposeDevice(device: WinUINativePointer)
