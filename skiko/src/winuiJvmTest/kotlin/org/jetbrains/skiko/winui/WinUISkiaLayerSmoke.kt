@@ -3,7 +3,7 @@ package org.jetbrains.skiko.winui
 import io.github.composefluent.winrt.runtime.IWinRTObject
 import io.github.composefluent.winrt.runtime.WinAppHostConfiguration
 import io.github.composefluent.winrt.runtime.WinAppPackageIdentity
-import io.github.composefluent.winrt.runtime.WindowsAppSdkBootstrap
+import io.github.composefluent.winrt.runtime.WinAppHostScope
 import io.github.composefluent.winrt.runtime.WindowsAppSdkDeploymentMode
 import io.github.composefluent.winrt.runtime.asWinRT
 import microsoft.ui.dispatching.DispatcherQueueTimer
@@ -65,7 +65,7 @@ object WinUISkiaLayerSmoke {
     private fun start(options: SmokeOptions = SmokeOptions()) {
         println("skiko-winui-smoke: application host begin ${options.windowsAppSdkDeployment}")
         // The application host owns the Windows App SDK deployment and the UI apartment.
-        WindowsAppSdkBootstrap.initializeApplicationHost(
+        WinAppHostScope.initialize(
             WinAppHostConfiguration.fromStagedRuntimeAssets(
                 packageIdentity = WinAppPackageIdentity.Unpackaged,
                 windowsAppSdkDeployment = options.windowsAppSdkDeployment,
@@ -724,7 +724,7 @@ private class SmokeSession(
             provider.textValue = "updated text"
             provider.includeExtraNode = true
         }
-        val rootPeer = FrameworkElementAutomationPeer.createPeerForElement(skiaLayer.component)
+        val rootPeer = checkNotNull(FrameworkElementAutomationPeer.createPeerForElement(skiaLayer.component))
         println("skiko-winui-smoke: automation peer getName")
         check(rootPeer.getName() == "Smoke root") {
             "Expected automation peer root name to come from accessibility root."
@@ -813,7 +813,7 @@ private class SmokeSession(
             check(samePeer(parent, rootPeer)) {
                 "Parent navigation must return the original root peer."
             }
-            check(samePeer(rootPeer.getPeerFromPoint(Point(24f, 24f)), firstChild)) {
+            check(samePeer(checkNotNull(rootPeer.getPeerFromPoint(Point(24f, 24f))), firstChild)) {
                 "Hit testing must reuse the peer returned by child navigation."
             }
             val focused = rootPeer.getFocusedElement().toAutomationPeerOrNull()

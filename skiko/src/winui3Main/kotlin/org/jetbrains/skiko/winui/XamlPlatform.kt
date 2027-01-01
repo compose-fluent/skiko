@@ -48,3 +48,7 @@ internal fun WinUISkiaHost.enableTabFocus() {
     component.isTabStop = true
     renderPanel.isTabStop = true
 }
+
+internal fun setXamlControlType(element: UIElement, type: AutomationControlType) {
+    AutomationProperties.setAutomationControlType(element, type)
+}

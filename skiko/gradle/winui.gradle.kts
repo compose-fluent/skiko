@@ -269,6 +269,7 @@ extensions.configure<WindowsExtension>("windows") {
                 type(it.replace("Microsoft.UI.Xaml.", "Windows.UI.Xaml.")
                     .replace("Microsoft.UI.Dispatching.", "Windows.System."))
             }
+            type("Windows.Foundation.Metadata.ApiInformation")
             type("Windows.UI.Xaml.Controls.UserControl")
             type("Windows.UI.Input.PointerPoint")
             type("Windows.Devices.Input.PointerDeviceType")
@@ -309,11 +310,8 @@ extensions.configure<KotlinMultiplatformExtension>("kotlin") {
                 sharedLib {
                     baseName = "skiko_winui"
                     linkTaskProvider.configure {
-                        dependsOn("compileWinuiMingwSkikoNativeWindowsX64")
-                        inputs.file(winuiMingwNativeArchive)
                         finalizedBy("copyWinuiMingwSkikoBridgeRuntime")
                     }
-                    freeCompilerArgs += winuiMingwSkikoBridgeLinkArgs()
                 }
             }
             compilations.configureEach {
@@ -350,8 +348,19 @@ extensions.configure<KotlinMultiplatformExtension>("kotlin") {
                     )
                 }
             }
+            compilations.named("test") {
+                // Tests need the full friend KLIBs. The toolkit also publishes
+                // headers with the same module identities for consumers.
+                compileDependencyFiles = compileDependencyFiles.filter {
+                    it.name != "winuiMingw-winrt-projection-reference.klib" &&
+                        !it.invariantSeparatorsPath.contains("/kotlin-winrt/native-header/compileKotlinWinuiMingw")
+                }
+            }
             binaries.configureEach {
+                freeCompilerArgs += winuiMingwSkikoBridgeLinkArgs()
                 linkTaskProvider.configure {
+                    dependsOn("compileWinuiMingwSkikoNativeWindowsX64")
+                    inputs.file(winuiMingwSkikoBridgeImportLib)
                     dependsOn("compileWinuiMingwNativeWindowsX64")
                     inputs.file(winuiMingwNativeArchive)
                 }
@@ -496,7 +505,10 @@ tasks.register("prepareWinuiMingwRuntimeResources") {
     val skikoWinuiDll = winuiMingwSharedLibOutputDir.map { it.file("skiko_winui.dll") }
     val skikoWinuiSkiaDll = winuiMingwSharedLibOutputDir.map { it.file("skiko_winui_skia.dll") }
     inputs.files(skikoWinuiDll, skikoWinuiSkiaDll)
-    if (uwp) inputs.file(winuiMingwIcuData)
+    if (uwp) {
+        if (!winuiWindowsSkiaDir.isPresent) dependsOn("unzipSkiaReleaseWindowsX64")
+        inputs.file(winuiMingwIcuData)
+    }
     outputs.dir(winuiMingwRuntimeResourceDir)
 
     doLast {
@@ -542,17 +554,6 @@ tasks.named<GenerateWinRTProjectionsTask>("generateWinRTProjections") {
 }
 
 afterEvaluate {
-    // Kotlin/WinRT 0.2.0 supplies headers alongside KGP's associated main and
-    // projection compilations. Tests need the friend KLIBs, not a second copy
-    // of each module with the same unique_name and no internal declarations.
-    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinNativeCompile>()
-        .matching { it.name == "compileTestKotlinWinuiMingw" }.configureEach {
-            val original = project.files(libraries.from.toList())
-            libraries.setFrom(original.filter {
-                it.name != "winuiMingw-winrt-projection-reference.klib" &&
-                    !it.invariantSeparatorsPath.contains("/kotlin-winrt/native-header/compileKotlinWinuiMingw")
-            })
-        }
     val mingwOnlyTaskNames = arrayOf(
         "compileKotlinWinuiMingw",
         "generateCompileKotlinWinuiMingwWinRTCompilerAuthoredTypeDetails",

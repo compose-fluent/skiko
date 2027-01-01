@@ -29,6 +29,8 @@ fun JavaExec.configureWinuiJvmSmokeClasspath() {
         "-XX:ReservedCodeCacheSize=64m",
         "-XX:CICompilerCount=2",
     )
+    // Self-contained XAML loads additional SDK DLLs by name during activation.
+    environment("PATH", runtimeAssetsRoot.get() + File.pathSeparator + System.getenv("PATH"))
     systemProperty(
         "kotlin.winrt.runtimeAssetsRoot",
         runtimeAssetsRoot.get(),

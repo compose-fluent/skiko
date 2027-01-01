@@ -126,7 +126,7 @@ internal class WinUIAccessibilityInterop(
         AutomationProperties.setLocalizedControlType(element, info.localizedControlType)
         AutomationProperties.setAccessibilityView(element, info.view.toWinRTAccessibilityView())
         AutomationProperties.setLiveSetting(element, info.liveSetting.toWinRTLiveSetting())
-        AutomationProperties.setAutomationControlType(element, info.role.toWinRTControlType())
+        setXamlControlType(element, info.role.toWinRTControlType())
     }
 }
 

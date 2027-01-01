@@ -50,3 +50,12 @@ internal fun WinUISkiaHost.keyboardTarget() = component.asWinRT<windows.ui.xaml.
 internal fun WinUISkiaHost.enableTabFocus() {
     keyboardTarget().isTabStop = true
 }
+
+internal fun setXamlControlType(element: UIElement, type: AutomationControlType) {
+    if (windows.foundation.metadata.ApiInformation.isMethodPresent(
+            "Windows.UI.Xaml.Automation.AutomationProperties", "SetAutomationControlType"
+        )
+    ) {
+        AutomationProperties.setAutomationControlType(element, type)
+    }
+}
