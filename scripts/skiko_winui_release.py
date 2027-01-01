@@ -27,10 +27,20 @@ import zipfile
 UPSTREAM = "https://github.com/JetBrains/skiko"
 CENTRAL = "https://central.sonatype.com/api/v1/publisher"
 GROUP = "io.github.compose-fluent"
-ARTIFACTS = (
-    "skiko-winui", "skiko-winui-jvm", "skiko-winui-windows",
-    "skiko-winui-mingw", "skiko-winui-mingw-runtime",
-)
+ROOTS = ("skiko-winui", "skiko-uwp")
+KMP_ARTIFACTS = tuple(root + suffix for root in ROOTS for suffix in ("", "-jvm", "-mingw"))
+ARTIFACTS = KMP_ARTIFACTS + ("skiko-winui-windows", "skiko-winui-mingw-runtime", "skiko-uwp-mingw-runtime")
+
+
+def framework_root(artifact):
+    return next(root for root in ROOTS if artifact == root or artifact.startswith(root + "-"))
+
+
+def check_framework(artifact, dependency):
+    if dependency in ARTIFACTS and framework_root(artifact) != framework_root(dependency):
+        raise ReleaseError(f"{artifact} references another XAML framework: {dependency}")
+
+
 HASH_SUFFIXES = (".md5", ".sha1", ".sha256", ".sha512")
 XML_NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 
@@ -170,13 +180,35 @@ def validate_pom(data, release, artifact):
         group = dependency.findtext("m:groupId", namespaces=XML_NS)
         module = dependency.findtext("m:artifactId", namespaces=XML_NS)
         version = dependency.findtext("m:version", namespaces=XML_NS)
+        if group == GROUP:
+            check_framework(artifact, module)
         if group == GROUP and module in ARTIFACTS and version != release.version:
             raise ReleaseError(f"POM {artifact} mixes skiko-winui release versions")
         if group == GROUP and module and module.startswith("winrt-"):
             toolkit_dependencies[module] = version
-    if artifact in ("skiko-winui", "skiko-winui-jvm", "skiko-winui-mingw") and not toolkit_dependencies:
+    if artifact in KMP_ARTIFACTS and not toolkit_dependencies:
         raise ReleaseError(f"POM {artifact} is missing kotlin-winrt dependencies")
     return toolkit_dependencies
+
+
+def validate_uwp_runtime(path):
+    base = "uwp-mingw/windows-x64/"
+    try:
+        with zipfile.ZipFile(path) as runtime:
+            expected = set()
+            for name in ("skiko_winui.dll", "skiko_winui_skia.dll", "icudtl.dat"):
+                entry = base + name
+                expected.update((entry, entry + ".sha256"))
+                payload = runtime.read(entry)
+                checksum = runtime.read(entry + ".sha256").strip()
+                if not payload or checksum != hashlib.sha256(payload).hexdigest().encode("ascii"):
+                    raise ReleaseError(f"Invalid UWP runtime payload or checksum: {entry}")
+            files = [item.filename for item in runtime.infolist()
+                     if not item.is_dir() and not item.filename.startswith("META-INF/")]
+            if sorted(files) != sorted(expected):
+                raise ReleaseError("Unexpected UWP runtime contents")
+    except (KeyError, zipfile.BadZipFile) as error:
+        raise ReleaseError(f"Invalid UWP runtime jar: {error}") from error
 
 
 def bundle(root, release, repository, output, dry_run=False):
@@ -198,7 +230,7 @@ def bundle(root, release, repository, output, dry_run=False):
         pom_path = directory / f"{prefix}.pom"
         if not pom_path.is_file():
             raise ReleaseError(f"Missing POM: {pom_path}")
-        if artifact in ("skiko-winui", "skiko-winui-jvm", "skiko-winui-mingw") and not (directory / f"{prefix}.module").is_file():
+        if artifact in KMP_ARTIFACTS and not (directory / f"{prefix}.module").is_file():
             raise ReleaseError(f"Missing Gradle module metadata for {artifact}")
         dependencies = validate_pom(pom_path.read_bytes(), release, artifact)
         for module, version in dependencies.items():
@@ -218,6 +250,8 @@ def bundle(root, release, repository, output, dry_run=False):
             for classifier in ("sources", "javadoc"):
                 if not (directory / f"{prefix}-{classifier}.jar").is_file():
                     raise ReleaseError(f"Missing {classifier} jar for {artifact}")
+        if artifact == "skiko-uwp-mingw-runtime":
+            validate_uwp_runtime(directory / f"{prefix}.jar")
         for path in payloads:
             signature = Path(f"{path}.asc")
             signed = signature.is_file() and signature.stat().st_size > 0
@@ -231,9 +265,9 @@ def bundle(root, release, repository, output, dry_run=False):
                 component_module = artifact
                 if "url" in component:
                     # KMP target publications point back to the root component.
-                    component_module = "skiko-winui"
-                    expected_url = f"../../skiko-winui/{release.version}/skiko-winui-{release.version}.module"
-                    if artifact not in ("skiko-winui-jvm", "skiko-winui-mingw") or component["url"] != expected_url:
+                    component_module = framework_root(artifact)
+                    expected_url = f"../../{component_module}/{release.version}/{component_module}-{release.version}.module"
+                    if artifact not in (component_module + "-jvm", component_module + "-mingw") or component["url"] != expected_url:
                         raise ReleaseError(f"Gradle metadata {artifact} points to an unexpected root component")
                 if any(component.get(key) != value for key, value in
                        {"group": GROUP, "module": component_module, "version": release.version}.items()):
@@ -246,10 +280,15 @@ def bundle(root, release, repository, output, dry_run=False):
                         raise ReleaseError(f"Gradle variant {variant.get('name')} redirects outside this release")
                     if redirect.get("group") == GROUP:
                         module = redirect["module"]
+                        check_framework(artifact, module)
+                        if artifact not in ROOTS or module not in (artifact + "-jvm", artifact + "-mingw"):
+                            raise ReleaseError(f"Unexpected Gradle redirect from {artifact} to {module}")
                         expected_url = f"../../{module}/{release.version}/{module}-{release.version}.module"
                         if redirect.get("url") != expected_url:
                             raise ReleaseError(f"Gradle variant {variant.get('name')} has an unexpected redirect URL")
                     for dependency in variant.get("dependencies", []):
+                        if dependency.get("group") == GROUP:
+                            check_framework(artifact, dependency.get("module"))
                         if (dependency.get("group") == GROUP and dependency.get("module") in ARTIFACTS
                                 and dependency.get("version", {}).get("requires") != release.version):
                             raise ReleaseError(f"Gradle variant {variant.get('name')} mixes skiko-winui release versions")
@@ -289,7 +328,8 @@ def bundle(root, release, repository, output, dry_run=False):
         "unsignedArtifacts": unsigned,
         "upstream": {"repository": UPSTREAM, "version": release.upstream_version,
                      "tag": release.upstream_tag, "commit": release.upstream_commit},
-        "backends": ["winui-jvm", "winui-mingw"],
+        "backends": ["winui-jvm", "winui-mingw", "uwp-mingw"],
+        "compileOnly": ["uwp-jvm"],
         "bundle": {"file": archive.name, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()},
         "artifacts": [{"path": name, "sha256": hashlib.sha256(data).hexdigest()}
                       for name, data in sorted(files.items()) if not name.endswith((".asc", *HASH_SUFFIXES))],
@@ -301,8 +341,8 @@ def bundle(root, release, repository, output, dry_run=False):
         f"Based on [Skiko {release.upstream_version}]({UPSTREAM}/tree/{release.upstream_tag}).\n\n"
         f"- Upstream commit: [{release.upstream_commit}]({UPSTREAM}/commit/{release.upstream_commit})\n"
         f"- Release commit: `{commit}`\n"
-        f"- Backends packaged: `winui-jvm`, `winui-mingw` (`mingwX64`).\n"
-        f"- Maven group: `{GROUP}`. All five artifacts use `{release.version}`.\n\n"
+        f"- Backends packaged: `winui-jvm`, `winui-mingw`, `uwp-mingw`. UWP JVM is compile-only.\n"
+        f"- Maven group: `{GROUP}`. All {len(ARTIFACTS)} artifacts use `{release.version}`.\n\n"
         "The attached manifest records the source mapping and artifact checksums.\n"
     )
     if notes_source.is_file():

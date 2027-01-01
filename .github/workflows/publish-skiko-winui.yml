@@ -140,7 +140,7 @@ jobs:
           path: |
             ${{ runner.temp }}\nuget-packages
             ~\.gradle\caches\kotlin-winrt\nuget
-          key: nuget-${{ runner.os }}-Microsoft.WindowsAppSDK-2.1.3
+          key: nuget-${{ runner.os }}-Microsoft.WindowsAppSDK-2.7.2
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Setup Gradle
@@ -165,7 +165,7 @@ jobs:
             sleep $((attempt * 30))
           done
 
-      - name: Build and verify skiko-winui publications
+      - name: Build and verify WinUI and UWP publications
         working-directory: compose-fluent-skiko
         shell: bash
         env:
@@ -173,24 +173,42 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ steps.release.outputs.publish == 'true' && secrets.MAVEN_GPG_KEY_ARMOR || '' }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ steps.release.outputs.publish == 'true' && secrets.MAVEN_GPG_KEY_PASSWORD || '' }}
         run: |
-          for attempt in 1 2 3; do
-            gradle -p . --no-daemon --stacktrace --no-configuration-cache --refresh-dependencies --max-workers=1 \
-              -Dorg.gradle.parallel=false \
-              -Pskiko.winui.enabled=true \
-              -Pskiko.winui.jvmTarget=25 \
-              -Pskiko.winui.jvmToolchain=25 \
-              -Pskiko.winui.mingw.enabled=true \
-              -Pskiko.winui.skipSamples=true \
-              -Pdeploy.release=${{ steps.release.outputs.channel == 'release' }} \
-              -Pskiko.version=${{ steps.release.outputs.version }} \
-              :skiko:checkWinuiAwtFreeBoundary \
-              :skiko:checkWinuiJvmApiClasspathBoundary \
-              :skiko:publishSkikoWinuiToBuildRepo && exit 0
-            if [ "$attempt" = "3" ]; then
-              exit 1
-            fi
-            sleep $((attempt * 30))
+          for uwp in false true; do
+            for attempt in 1 2 3; do
+              gradle -p . --no-daemon --stacktrace --no-configuration-cache --refresh-dependencies --max-workers=1 \
+                -Dorg.gradle.parallel=false \
+                -Pskiko.winui.enabled=true -Pskiko.winui.uwp="$uwp" \
+                -Pskiko.winui.jvmTarget=25 \
+                -Pskiko.winui.jvmToolchain=25 \
+                -Pskiko.winui.mingw.enabled=true \
+                -Pskiko.winui.skipSamples=true \
+                -Pdeploy.release=${{ steps.release.outputs.channel == 'release' }} \
+                -Pskiko.version=${{ steps.release.outputs.version }} \
+                :skiko:checkWinuiAwtFreeBoundary \
+                :skiko:checkWinuiJvmApiClasspathBoundary \
+                :skiko:compileKotlinWinuiJvm :skiko:compileKotlinWinuiMingw \
+                :skiko:publishSkikoWinuiToBuildRepo && break
+              if [ "$attempt" = "3" ]; then
+                exit 1
+              fi
+              sleep $((attempt * 30))
+            done
           done
+
+      - name: Compare both Skia JVM APIs with upstream
+        if: steps.release.outputs.channel == 'release'
+        working-directory: compose-fluent-skiko
+        shell: pwsh
+        env:
+          UPSTREAM: ${{ steps.release.outputs.upstream_version }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $reference = Join-Path $env:RUNNER_TEMP 'skiko-awt.jar'
+          $repo = 'skiko/build/repo/io/github/compose-fluent'
+          Invoke-WebRequest "https://repo.maven.apache.org/maven2/org/jetbrains/skiko/skiko-awt/$env:UPSTREAM/skiko-awt-$env:UPSTREAM.jar" -OutFile $reference
+          python -B scripts/check_skia_jvm_abi.py $reference `
+            "$repo/skiko-winui-jvm/$env:VERSION/skiko-winui-jvm-$env:VERSION.jar" `
+            "$repo/skiko-uwp-jvm/$env:VERSION/skiko-uwp-jvm-$env:VERSION.jar"
 
       - name: Publish skiko-winui snapshot
         if: steps.release.outputs.channel == 'snapshot' && steps.release.outputs.publish == 'true'
@@ -203,20 +221,22 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_GPG_KEY_ARMOR }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_GPG_KEY_PASSWORD }}
         run: |
-          for attempt in 1 2 3; do
-            gradle -p . --no-daemon --stacktrace --no-configuration-cache --refresh-dependencies --max-workers=1 \
-              -Dorg.gradle.parallel=false \
-              -Pskiko.winui.enabled=true \
-              -Pskiko.winui.jvmTarget=25 \
-              -Pskiko.winui.jvmToolchain=25 \
-              -Pskiko.winui.mingw.enabled=true \
-              -Pskiko.winui.skipSamples=true \
-              -Pskiko.version=${{ steps.release.outputs.version }} \
-              :skiko:publishSkikoWinuiToMavenCentral && exit 0
-            if [ "$attempt" = "3" ]; then
-              exit 1
-            fi
-            sleep $((attempt * 30))
+          for uwp in false true; do
+            for attempt in 1 2 3; do
+              gradle -p . --no-daemon --stacktrace --no-configuration-cache --refresh-dependencies --max-workers=1 \
+                -Dorg.gradle.parallel=false \
+                -Pskiko.winui.enabled=true -Pskiko.winui.uwp="$uwp" \
+                -Pskiko.winui.jvmTarget=25 \
+                -Pskiko.winui.jvmToolchain=25 \
+                -Pskiko.winui.mingw.enabled=true \
+                -Pskiko.winui.skipSamples=true \
+                -Pskiko.version=${{ steps.release.outputs.version }} \
+                :skiko:publishSkikoWinuiToMavenCentral && break
+              if [ "$attempt" = "3" ]; then
+                exit 1
+              fi
+              sleep $((attempt * 30))
+            done
           done
 
       - name: Assemble Central Portal release bundle

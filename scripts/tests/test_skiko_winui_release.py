@@ -29,12 +29,12 @@ class ReleaseTests(unittest.TestCase):
         self.git("config", "user.email", "release-test@example.invalid")
         (self.root / "skiko").mkdir()
         (self.root / "skiko/gradle.properties").write_text(
-            "dependencies.skia=m154-upstream-fixture\n", encoding="utf-8")
+            "dependencies.skia=m156-upstream-fixture\n", encoding="utf-8")
         self.git("add", "skiko/gradle.properties")
         self.git("commit", "-m", "Upstream fixture")
         self.upstream = self.git("rev-parse", "HEAD")
         self.write_config()
-        (self.root / "gradle.properties").write_text("kotlinWinRT.version=0.1.0\n", encoding="utf-8")
+        (self.root / "gradle.properties").write_text("kotlinWinRT.version=0.2.0\n", encoding="utf-8")
         (self.root / ".gitignore").write_text("skiko/build/\n", encoding="utf-8")
         self.git("add", ".")
         self.git("commit", "-m", "Fork release configuration")
@@ -51,9 +51,9 @@ class ReleaseTests(unittest.TestCase):
                               text=True, capture_output=True, encoding="utf-8").stdout.strip()
 
     def write_config(self, **overrides):
-        properties = {"release.version": "0.154.0-alpha01", "upstream.version": "0.154.0",
-                      "upstream.tag": "v0.154.0", "upstream.commit": self.upstream,
-                      "kotlinWinRT.release.version": "0.1.0"}
+        properties = {"release.version": "0.156.1-alpha01", "upstream.version": "0.156.1",
+                      "upstream.tag": "v0.156.1", "upstream.commit": self.upstream,
+                      "kotlinWinRT.release.version": "0.2.0"}
         properties.update(overrides)
         (self.root / "skiko-winui-release.properties").write_text(
             "".join(f"{key}={value}\n" for key, value in properties.items()), encoding="utf-8")
@@ -61,7 +61,7 @@ class ReleaseTests(unittest.TestCase):
     def artifact_directory(self, artifact):
         return self.repository / Path(*release_tool.GROUP.split(".")) / artifact / self.release.version
 
-    def make_publications(self, toolkit_version="0.1.0"):
+    def make_publications(self, toolkit_version="0.2.0"):
         for artifact in release_tool.ARTIFACTS:
             directory = self.artifact_directory(artifact)
             directory.mkdir(parents=True)
@@ -76,7 +76,7 @@ class ReleaseTests(unittest.TestCase):
                                "skiko.upstream.commit": self.upstream}.items():
                 ET.SubElement(properties, key).text = value
             ET.SubElement(ET.SubElement(pom, "scm"), "tag").text = self.release.tag
-            if artifact in ("skiko-winui", "skiko-winui-jvm", "skiko-winui-mingw"):
+            if artifact in release_tool.KMP_ARTIFACTS:
                 dependency = ET.SubElement(ET.SubElement(pom, "dependencies"), "dependency")
                 for key, value in {"groupId": release_tool.GROUP, "artifactId": "winrt-runtime",
                                    "version": toolkit_version}.items():
@@ -84,6 +84,12 @@ class ReleaseTests(unittest.TestCase):
             (directory / f"{prefix}.pom").write_bytes(ET.tostring(pom))
             for suffix in (".jar", "-sources.jar", "-javadoc.jar"):
                 (directory / f"{prefix}{suffix}").write_bytes(b"artifact fixture")
+            if artifact == "skiko-uwp-mingw-runtime":
+                with zipfile.ZipFile(directory / f"{prefix}.jar", "w") as jar:
+                    for name in ("skiko_winui.dll", "skiko_winui_skia.dll", "icudtl.dat"):
+                        entry = "uwp-mingw/windows-x64/" + name
+                        jar.writestr(entry, b"fixture")
+                        jar.writestr(entry + ".sha256", hashlib.sha256(b"fixture").hexdigest())
             component = {"group": release_tool.GROUP, "module": artifact,
                          "version": self.release.version, "attributes": {"org.gradle.status": "release"}}
             (directory / f"{prefix}.module").write_text(json.dumps({"component": component}), encoding="utf-8")
@@ -94,36 +100,36 @@ class ReleaseTests(unittest.TestCase):
         return release_tool.bundle(self.root, self.release, self.repository, self.output)
 
     def test_metadata_uses_one_version_and_namespaced_tag(self):
-        self.assertEqual(self.release.metadata("release")["version"], "0.154.0-alpha01")
-        self.assertEqual(self.release.metadata("snapshot")["version"], "0.154.0-alpha01-SNAPSHOT")
-        self.assertEqual(self.release.tag, "skiko-winui/v0.154.0-alpha01")
+        self.assertEqual(self.release.metadata("release")["version"], "0.156.1-alpha01")
+        self.assertEqual(self.release.metadata("snapshot")["version"], "0.156.1-alpha01-SNAPSHOT")
+        self.assertEqual(self.release.tag, "skiko-winui/v0.156.1-alpha01")
 
     def test_rejects_skia_from_a_newer_upstream(self):
         (self.root / "skiko/gradle.properties").write_text(
-            "dependencies.skia=m155-incompatible\n", encoding="utf-8")
-        with self.assertRaisesRegex(release_tool.ReleaseError, "requires Skia m154-upstream-fixture"):
+            "dependencies.skia=m157-incompatible\n", encoding="utf-8")
+        with self.assertRaisesRegex(release_tool.ReleaseError, "requires Skia m156-upstream-fixture"):
             release_tool.verify(self.root, self.release)
 
     def test_rejects_inconsistent_release_mapping(self):
         for overrides in ({"release.version": "0.155.0-alpha01"},
-                          {"release.version": "0.154.0-alpha"},
-                          {"upstream.tag": "v0.154.0-alpha01"},
+                          {"release.version": "0.156.1-alpha"},
+                          {"upstream.tag": "v0.156.1-alpha01"},
                           {"upstream.commit": "shortsha"},
-                          {"kotlinWinRT.release.version": "0.1.0-SNAPSHOT"}):
+                          {"kotlinWinRT.release.version": "0.2.0-SNAPSHOT"}):
             with self.subTest(overrides=overrides):
                 self.write_config(**overrides)
                 with self.assertRaises(release_tool.ReleaseError):
                     release_tool.Release.load(self.root)
 
     def test_accepts_stable_release(self):
-        self.write_config(**{"release.version": "0.154.0"})
+        self.write_config(**{"release.version": "0.156.1"})
         self.assertEqual(release_tool.Release.load(self.root).metadata("release")["prerelease"], "false")
 
     def test_accepts_single_digit_prerelease(self):
-        self.write_config(**{"release.version": "0.154.0-alpha1"})
+        self.write_config(**{"release.version": "0.156.1-alpha1"})
         release = release_tool.Release.load(self.root)
-        self.assertEqual(release.version, "0.154.0-alpha1")
-        self.assertEqual(release.tag, "skiko-winui/v0.154.0-alpha1")
+        self.assertEqual(release.version, "0.156.1-alpha1")
+        self.assertEqual(release.tag, "skiko-winui/v0.156.1-alpha1")
         self.assertEqual(release.metadata("release")["prerelease"], "true")
 
     def test_verifies_merged_upstream_and_exact_release_tag(self):
@@ -176,8 +182,55 @@ class ReleaseTests(unittest.TestCase):
         manifest = json.loads((self.output / "release-manifest.json").read_text())
         self.assertEqual(manifest["upstream"]["commit"], self.upstream)
         self.assertEqual(manifest["commit"], self.git("rev-parse", "HEAD"))
-        self.assertEqual(manifest["backends"], ["winui-jvm", "winui-mingw"])
+        self.assertEqual(manifest["backends"], ["winui-jvm", "winui-mingw", "uwp-mingw"])
+        self.assertEqual(manifest["compileOnly"], ["uwp-jvm"])
         self.assertEqual(archive.read_bytes(), self.bundle().read_bytes())
+
+    def test_uwp_rejects_incomplete_or_corrupt_runtime(self):
+        self.make_publications()
+        directory = self.artifact_directory("skiko-uwp-mingw-runtime")
+        path = directory / f"skiko-uwp-mingw-runtime-{self.release.version}.jar"
+        with zipfile.ZipFile(path, "w") as jar:
+            jar.writestr("winui-mingw/windows-x64/skiko_winui.dll", b"desktop")
+        with self.assertRaisesRegex(release_tool.ReleaseError, "Invalid UWP runtime jar"):
+            self.bundle()
+        with zipfile.ZipFile(path, "w") as jar:
+            jar.writestr("uwp-mingw/windows-x64/skiko_winui.dll", b"changed")
+            jar.writestr("uwp-mingw/windows-x64/skiko_winui.dll.sha256", b"wrong")
+        with self.assertRaisesRegex(release_tool.ReleaseError, "checksum"):
+            self.bundle()
+
+    def test_uwp_requires_native_runtime_and_has_no_desktop_runtime(self):
+        self.make_publications()
+        self.assertEqual(len(release_tool.ARTIFACTS), 9)
+        self.assertNotIn("skiko-uwp-windows", release_tool.ARTIFACTS)
+        next(self.artifact_directory("skiko-uwp-mingw-runtime").glob("*.pom")).unlink()
+        with self.assertRaisesRegex(release_tool.ReleaseError, "Missing POM"):
+            self.bundle()
+
+    def test_uwp_target_links_only_to_uwp_root(self):
+        self.make_publications()
+        path = next(self.artifact_directory("skiko-uwp-mingw").glob("*.module"))
+        metadata = json.loads(path.read_text())
+        for root in ("skiko-uwp", "skiko-winui"):
+            metadata["component"].update(module=root, url=(
+                f"../../{root}/{self.release.version}/{root}-{self.release.version}.module"))
+            path.write_text(json.dumps(metadata))
+            if root == "skiko-uwp":
+                self.bundle()
+            else:
+                with self.assertRaisesRegex(release_tool.ReleaseError, "unexpected root component"):
+                    self.bundle()
+
+    def test_uwp_cannot_redirect_to_winui(self):
+        self.make_publications()
+        path = next(self.artifact_directory("skiko-uwp").glob("*.module"))
+        metadata = json.loads(path.read_text())
+        metadata["variants"] = [{"available-at": {"group": release_tool.GROUP,
+            "module": "skiko-winui-jvm", "version": self.release.version}}]
+        path.write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(release_tool.ReleaseError, "another XAML framework"):
+            self.bundle()
 
     def test_requires_both_backends_and_runtime_publications(self):
         self.make_publications()
@@ -208,8 +261,8 @@ class ReleaseTests(unittest.TestCase):
             self.bundle()
 
     def test_rehearsal_allows_unsigned_snapshot_artifacts_but_cannot_upload(self):
-        self.make_publications(toolkit_version="0.1.0-SNAPSHOT")
-        (self.root / "gradle.properties").write_text("kotlinWinRT.version=0.1.0-SNAPSHOT\n")
+        self.make_publications(toolkit_version="0.2.0-SNAPSHOT")
+        (self.root / "gradle.properties").write_text("kotlinWinRT.version=0.2.0-SNAPSHOT\n")
         for artifact in release_tool.ARTIFACTS:
             for signature in self.artifact_directory(artifact).glob("*.asc"):
                 signature.unlink()
@@ -220,20 +273,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(manifest["publishable"])
         self.assertTrue(manifest["unsignedArtifacts"])
         self.assertEqual(manifest["dependencies"]["kotlinWinRT"]["artifactVersions"]["winrt-runtime"],
-                         "0.1.0-SNAPSHOT")
+                         "0.2.0-SNAPSHOT")
         with mock.patch.object(release_tool, "request") as request:
             with self.assertRaisesRegex(release_tool.ReleaseError, "rehearsal.*cannot be published"):
                 release_tool.upload(self.root, self.release, self.output)
             request.assert_not_called()
 
     def test_formal_verification_waits_for_published_toolkit(self):
-        (self.root / "gradle.properties").write_text("kotlinWinRT.version=0.1.0-SNAPSHOT\n")
-        with self.assertRaisesRegex(release_tool.ReleaseError, "requires published kotlin-winrt 0.1.0"):
+        (self.root / "gradle.properties").write_text("kotlinWinRT.version=0.2.0-SNAPSHOT\n")
+        with self.assertRaisesRegex(release_tool.ReleaseError, "requires published kotlin-winrt 0.2.0"):
             release_tool.verify(self.root, self.release, for_publish=True)
 
     def test_signed_snapshot_dependencies_cannot_be_bundled_for_publication(self):
-        self.make_publications(toolkit_version="0.1.0-SNAPSHOT")
-        with self.assertRaisesRegex(release_tool.ReleaseError, "formal publication requires kotlin-winrt 0.1.0"):
+        self.make_publications(toolkit_version="0.2.0-SNAPSHOT")
+        with self.assertRaisesRegex(release_tool.ReleaseError, "formal publication requires kotlin-winrt 0.2.0"):
             self.bundle()
 
     def test_gradle_metadata_cannot_mix_toolkit_versions(self):
@@ -241,7 +294,7 @@ class ReleaseTests(unittest.TestCase):
         path = next(self.artifact_directory("skiko-winui").glob("*.module"))
         metadata = json.loads(path.read_text())
         metadata["variants"] = [{"name": "metadataApiElements", "dependencies": [{
-            "group": release_tool.GROUP, "module": "winrt-runtime", "version": {"requires": "0.1.0-SNAPSHOT"},
+            "group": release_tool.GROUP, "module": "winrt-runtime", "version": {"requires": "0.2.0-SNAPSHOT"},
         }]}]
         path.write_text(json.dumps(metadata))
         with self.assertRaisesRegex(release_tool.ReleaseError, "disagrees with POM"):

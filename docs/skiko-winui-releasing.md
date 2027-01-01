@@ -1,30 +1,16 @@
-# Releasing skiko-winui
+# Releasing skiko-winui for Compose Multiplatform 1.13.0
 
-`skiko-winui-release.properties` pins the next release for CMP 1.13.0-alpha02:
+The local candidate is `release-0.156.1`, version `0.156.1-alpha01`. The published
+[Compose desktop POM](https://repo.maven.apache.org/maven2/org/jetbrains/compose/ui/ui-desktop/1.13.0/ui-desktop-1.13.0.pom)
+references [ui-skiko-desktop](https://repo.maven.apache.org/maven2/org/jetbrains/compose/ui/ui-skiko-desktop/1.13.0/ui-skiko-desktop-1.13.0.pom),
+which pins both Skiko artifacts to 0.156.1. The upstream commit is
+`16bca5bed16bb926b6ae62c0a3fd937a7a159690`, with Skia `m156-6416302ae5`.
+Check each future Compose patch independently. The core repository's generic
+version catalog alone does not establish what was published.
 
-```properties
-release.version=0.153.0-alpha01
-upstream.version=0.153.0
-upstream.tag=v0.153.0
-upstream.commit=219af4abf792da15dca1fc859af7b8a3a3ce0755
-kotlinWinRT.release.version=0.1.0
-```
-
-The branch is `release-0.153.0`. It applies the official changes from `v0.150.1`
-to `v0.153.0` on top of `release-0.150.1` commit
-`f16ecf0be58d4c8695459a6db6fe680ece787304`. That branch already contains the
-upstream commit in its ancestry; replaying the source delta restores the exact
-0.153.0 baseline while retaining the WinUI adaptations and canvas-state fix.
-The Skia package is `m153-e63f5d6129`. Both `winui-jvm` and `winui-mingw`
-retain the shared rendering, input, accessibility, and D3D12 contracts.
-Skottie follows upstream's separate module layout and is not linked into the
-WinUI core runtime. Separate WinUI Skottie/Graphite publications are outside
-this five-artifact release.
-
-Kotlin 2.4 and JDK 25 remain required by kotlin-winrt 0.1.0. The WinUI Kotlin
-language/API levels remain 2.3/2.2. These tooling requirements are separate
-from the Skiko/Skia baseline. Validation for older releases below is historical;
-see the 0.153.0 release notes for this branch's validation results.
+Use JDK 25, Kotlin 2.4.20, Kotlin/WinRT 0.2.0, Windows SDK 10.0.26100.0 and
+Windows App SDK 2.7.2 (WinUI 3 only). See the
+[validation record](releases/skiko-winui-0.156.1-validation.md) before tagging.
 
 ## Version and source identity
 
@@ -38,7 +24,7 @@ see the 0.153.0 release notes for this branch's validation results.
 - The release tag is derived as `skiko-winui/v<release.version>`. The namespace
   separates fork releases from imported upstream tags.
 - Prerelease numbers may use one or more digits, including the selected
-  `0.153.0-alpha01` version and the earlier `0.150.1-alpha1` release.
+  `0.156.1-alpha01` version and the earlier `0.150.1-alpha1` release.
 - Every WinUI POM records `skiko.upstream.version`, `skiko.upstream.tag`, and
   `skiko.upstream.commit`. Release POMs also record the fork release tag in SCM.
 - Windows native libraries and ICU data use the directory produced by
@@ -56,13 +42,16 @@ Both `winui-jvm` and `winui-mingw` share this release identity. The Maven group 
 | `skiko-winui-windows` | JVM Windows native runtime |
 | `skiko-winui-mingw` | `winui-mingw` / `mingwX64` KLIB |
 | `skiko-winui-mingw-runtime` | MinGW runtime assets |
+| `skiko-uwp` | Alternative KMP entry point for Windows.UI.Xaml |
+| `skiko-uwp-jvm` | Compilation and metadata only, no JVM runtime |
+| `skiko-uwp-mingw` | UWP mingwX64 KLIB |
+| `skiko-uwp-mingw-runtime` | UWP DLLs and ICU data under `uwp-mingw/windows-x64/` |
 
-The formal release uses **kotlin-winrt `0.1.0`**, now available from Maven Central.
-Both `kotlinWinRT.release.version` and root `kotlinWinRT.version` select `0.1.0`.
-Both backend paths must be rebuilt with this stable dependency; the earlier
-`0.150.1-alpha01` rehearsal used `0.1.0-SNAPSHOT`. Publication checks inspect
-both configuration and packaged POM/Gradle dependency versions; signing an old
-SNAPSHOT-based bundle does not make it eligible for publication.
+Select exactly one root. They export the same Skiko API packages. Do not mix
+the frameworks, JVM runtime jars or DLLs. Using two Gradle invocations isolates
+the toolkit's per-project XAML selection and the output directories. The UWP
+build uses `skiko/build/uwp`. Both invocations publish to `skiko/build/repo`.
+The version and the stable Kotlin/WinRT dependency must match in both builds.
 
 The upstream tag/SHA fixes the source being integrated. The final fork commit
 and artifact hashes in `release-manifest.json` identify exactly what was built.
@@ -78,9 +67,12 @@ branch), preserving the fork's changes. `master` and `origin/master` are not
 updated by these commands:
 
 ```powershell
-git switch release-0.153.0
-git fetch --no-tags https://github.com/JetBrains/skiko.git refs/tags/v0.153.0:refs/skiko-winui/upstream/v0.153.0
-git rev-parse 'refs/skiko-winui/upstream/v0.153.0^{commit}'
+git switch winui_dev
+git fetch --no-tags https://github.com/JetBrains/skiko.git refs/tags/v0.156.1:refs/skiko-winui/upstream/v0.156.1
+git rev-parse 'refs/skiko-winui/upstream/v0.156.1^{commit}'
+git merge --no-ff refs/skiko-winui/upstream/v0.156.1
+# After resolving and committing the integration and version pins
+git switch -c release-0.156.1
 python scripts/skiko_winui_release.py verify --fetch-upstream
 ```
 
@@ -98,75 +90,17 @@ exact tag, including when the workflow is dispatched manually.
 `--for-publish` additionally requires the committed kotlin-winrt build version
 to match the pinned stable release dependency; it includes `--require-tag`.
 
-## CMP WinUI 1.12.1 baseline rehearsal validation
-
-Validated on Windows x64 with JDK 25.0.4.7, Visual Studio 2026 MSVC x64 tools,
-Windows SDK 10.0.26100.0, Kotlin 2.4.0, and kotlin-winrt 0.1.0-SNAPSHOT.
-
-- Passed: upstream tag/SHA and Skia package verification; 25 release-tool tests.
-- Passed: `winui-jvm` main/test compilation and `winui-mingw` main compilation,
-  including the m150 Skia C ABI bridge.
-- Passed: 9 focused JVM tests, 5 MinGW native bridge smoke tests, and the
-  synthetic C++ indirect pointer parser/state tests.
-- Passed: JVM signature comparison of all 411 Skia classes and companions
-  against the official `org.jetbrains.skiko:skiko-awt:0.150.1` artifact.
-- Passed: release-mode compilation/linking and local BuildRepo publication of
-  all five `0.150.1-alpha01` components via `publishSkikoWinuiToBuildRepo`.
-- Window-hosted JVM/MinGW sample smokes have not been run on this branch.
-  The native bridge smoke covers adapter selection, diagnostics, and callback ABI.
-
-Commands from the repository root (JDK 25 and NuGet CLI on PATH):
-
-```powershell
-python -m unittest discover -s scripts/tests
-python scripts/skiko_winui_release.py verify --fetch-upstream
-.\gradlew.bat '-Pskiko.winui.enabled=true' '-Pskiko.winui.mingw.enabled=true' '-Pskiko.winui.skipSamples=true' :skiko:checkWinuiAwtFreeBoundary :skiko:checkWinuiJvmApiClasspathBoundary :skiko:compileKotlinWinuiJvm :skiko:compileTestKotlinWinuiJvm :skiko:compileKotlinWinuiMingw --no-configuration-cache --no-daemon --max-workers=1
-.\gradlew.bat '-Pskiko.winui.enabled=true' '-Pskiko.winui.mingw.enabled=true' '-Pskiko.winui.skipSamples=true' :skiko:runWinuiIndirectPointerNativeTests :skiko:winuiJvmTest --tests 'org.jetbrains.skiko.winui.*' :skiko:winuiMingwTest --tests 'org.jetbrains.skiko.winui.WinUIMingwNativeBridgeSmokeTest' --no-configuration-cache --no-daemon --max-workers=1
-```
-
-Maven Central now serves the kotlin-winrt `0.1.0` toolkit, runtime, authoring,
-and JVM/MinGW POMs (verified on 2026-10-11). The earlier unsigned SNAPSHOT-based
-artifacts remain suitable only for rehearsal and downstream integration checks.
-
-## 0.150.1-alpha1 validation
-
-The release includes the shared accessibility peer/provider reuse fix for both
-backends. On Windows x64 with JDK 25.0.4.7, Visual Studio 2026 MSVC x64,
-Windows SDK 10.0.26100.0, and stable kotlin-winrt 0.1.0:
-
-- Passed: all 27 release-tool tests, including the first release's exact body.
-- Passed: 9 focused JVM tests and the C++ indirect pointer parser/state tests.
-- Passed: `runWinuiJvmSmoke`, including rendering, resize, focus, D3D12 interop,
-  close, and 100 repeated UI Automation peer/provider identity checks.
-- Passed: all 411 Skia JVM classes/companions match the official 0.150.1 public
-  JVM signatures after the accessibility fix and dependency update.
-- Passed: both source-set boundary checks, `winui-mingw` main/test compilation,
-  and all 5 MinGW native bridge smoke tests with the shared accessibility fix.
-- The window-hosted MinGW sample was not run for this release validation.
-
-Commands from the repository root (JDK 25 and NuGet CLI on PATH). The local run
-also supplied `-Pskiko.winui.windowsSkiaDir=<unpacked m150 Skia directory>` to
-reuse the verified upstream package:
-
-```powershell
-python -B -m unittest discover -s scripts/tests
-python scripts/skiko_winui_release.py verify --fetch-upstream
-.\gradlew.bat '-Pskiko.winui.enabled=true' '-Pskiko.winui.mingw.enabled=false' '-Pskiko.winui.skipSamples=true' '-PkotlinWinRT.version=0.1.0' :skiko:runWinuiIndirectPointerNativeTests :skiko:winuiJvmTest --tests 'org.jetbrains.skiko.winui.*' :skiko:runWinuiJvmSmoke --no-configuration-cache --no-daemon --max-workers=1
-.\gradlew.bat '-Pskiko.winui.enabled=true' '-Pskiko.winui.mingw.enabled=true' '-Pskiko.winui.skipSamples=true' '-PkotlinWinRT.version=0.1.0' :skiko:checkWinuiAwtFreeBoundary :skiko:checkWinuiJvmApiClasspathBoundary :skiko:compileKotlinWinuiMingw :skiko:winuiMingwTest --tests 'org.jetbrains.skiko.winui.WinUIMingwNativeBridgeSmokeTest' --no-configuration-cache --no-daemon --max-workers=1
-```
-
 ## Prepare artifacts locally
 
 Host requirements: Windows x64, JDK 25, Visual Studio/MSVC x64 build tools,
 Windows SDK 10.0.26100.0, NuGet CLI on PATH, Git, and Python 3.10 or newer. Kotlin/Native, Skia, and
 WinUI dependencies are provisioned using the existing Gradle tasks.
 
-From the repository root, after integrating the upstream baseline:
-
-```powershell
-.\gradlew.bat '-Pskiko.winui.enabled=true' '-Pskiko.winui.mingw.enabled=true' '-Pskiko.winui.skipSamples=true' '-Pdeploy.release=true' :skiko:checkWinuiAwtFreeBoundary :skiko:checkWinuiJvmApiClasspathBoundary :skiko:publishSkikoWinuiToBuildRepo --no-configuration-cache --no-daemon --max-workers=1
-python scripts/skiko_winui_release.py bundle --dry-run
-```
+From the repository root run the commands in
+[validation](releases/skiko-winui-0.156.1-validation.md), including both
+`publishSkikoWinuiToBuildRepo` invocations and `bundle --dry-run`.
+On upgrades from 0.1.0 use a clean checkout or clear old generated projection
+outputs first. Stale generated authoring sources can shadow new bindings.
 
 This rehearsal writes `skiko/build/rehearsal/<release.version>/`, containing an
 unsigned `skiko-winui-<release.version>-rehearsal.zip`, a manifest with
@@ -175,7 +109,7 @@ versions, and draft release notes. It performs no upload, creates no release
 tag, and needs no publishing credentials. The `upload` command rejects these
 artifacts before contacting Central.
 
-For a formal bundle, first use published kotlin-winrt `0.1.0`, commit the final
+For a formal bundle, first use published kotlin-winrt `0.2.0`, commit the final
 configuration, and rebuild. Supply the signing key using the existing Gradle
 environment properties:
 
@@ -188,8 +122,10 @@ assemble the signed Central bundle. It rejects unsigned artifacts, a dirty
 checkout, or dependencies on the unpublished toolkit SNAPSHOT. The Gradle release
 publication tasks also require the pinned upstream commit to be present in HEAD.
 
-The bundle command selects only the configured version of the five publications
-from `skiko/build/repo`, checks their POM identity and signatures' presence, and
+The bundle command selects only the configured version of the nine publications
+from `skiko/build/repo`. It checks POM identity, signature presence in formal
+builds, framework-specific metadata redirects and UWP runtime contents. The
+two DLLs and ICU data must each have a matching SHA-256 sidecar. The tool
 calculates the required MD5/SHA-1 checksums. It excludes other versions and Maven
 repository metadata. Central Portal performs the signature and component
 validation. The output under `skiko/build/release/<release.version>/` contains:
@@ -203,7 +139,7 @@ validation. The output under `skiko/build/release/<release.version>/` contains:
 Building these artifacts is not a runtime smoke test. Complete the appropriate
 JVM and MinGW runtime checks before publishing and describe any remaining
 limitations in the release notes. The rehearsal's manifest records the actual
-packaged kotlin-winrt dependency versions; this branch uses stable 0.1.0.
+packaged kotlin-winrt dependency versions; this branch uses stable 0.2.0.
 
 ## CI and publication
 
@@ -217,7 +153,7 @@ packaged kotlin-winrt dependency versions; this branch uses stable 0.1.0.
 
 A manual `release` dispatch with `publish=false` prepares and saves the
 nonpublishable rehearsal bundle and manifest without signing or uploading to
-Central. It can run before kotlin-winrt `0.1.0` is available. A manual publication must
+Central. A manual publication must
 select the matching release tag as its workflow ref. No workflow merges upstream
 source during publication; it builds the checked-out source after verifying it.
 
@@ -227,14 +163,18 @@ Keep these existing repository secrets configured:
   username and password.
 - `MAVEN_GPG_KEY_ID` / `MAVEN_GPG_KEY_ARMOR` / `MAVEN_GPG_KEY_PASSWORD`: PGP signing.
 
-After validation and review, commit the release source and configuration and tag
-that final commit:
+Resolve the AppContainer issues in the validation record before publishing
+UWP support. Review the final release source, verify the branch destination
+and push the release branch for a manual rehearsal with publishing disabled.
+The release workflow compares the two JVM APIs with the official Skiko jar.
+After signing credentials and runtime checks are confirmed, tag the reviewed
+release commit.
 
 ```powershell
-git tag -a skiko-winui/v0.153.0-alpha01 -m 'skiko-winui 0.153.0-alpha01; based on Skiko 0.153.0'
+git tag -a skiko-winui/v0.156.1-alpha01 -m 'skiko-winui 0.156.1-alpha01 based on Skiko 0.156.1'
 python scripts/skiko_winui_release.py verify --fetch-upstream --for-publish
 git branch --show-current
-git push origin refs/tags/skiko-winui/v0.153.0-alpha01:refs/tags/skiko-winui/v0.153.0-alpha01
+git push origin refs/tags/skiko-winui/v0.156.1-alpha01:refs/tags/skiko-winui/v0.156.1-alpha01
 ```
 
 Verify the current branch and explicit destination before pushing. The workflow
