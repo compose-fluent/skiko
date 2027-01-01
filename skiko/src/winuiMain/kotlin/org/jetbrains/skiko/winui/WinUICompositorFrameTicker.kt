@@ -20,6 +20,11 @@ internal class WinUICompositorFrameTicker(
     private val onFrame: () -> Unit,
 ) : AutoCloseable {
     private val lock = WinUILock()
+    private val updateHandler = DispatcherQueueHandler {
+        winuiSynchronized(lock) { isUpdateEnqueued = false }
+        applySubscription()
+    }
+
     private var wantsArmed = false
     private var isUpdateEnqueued = false
     private var isClosed = false
@@ -70,10 +75,7 @@ internal class WinUICompositorFrameTicker(
             }
         }
         if (shouldEnqueue) {
-            val enqueued = dispatcherQueue.tryEnqueue(DispatcherQueueHandler {
-                winuiSynchronized(lock) { isUpdateEnqueued = false }
-                applySubscription()
-            })
+            val enqueued = dispatcherQueue.tryEnqueue(updateHandler)
             if (!enqueued) {
                 winuiSynchronized(lock) { isUpdateEnqueued = false }
             }

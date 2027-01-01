@@ -266,6 +266,7 @@ private class SmokeSession(
         timer.interval = 16.milliseconds
         timer.isRepeating = true
         var stage = 0
+        var pacedVersion = 0L
         var ticks = 0
         val tickHandler = tickHandler@{ _: DispatcherQueueTimer?, _: Any? ->
             try {
@@ -327,7 +328,21 @@ private class SmokeSession(
                         stage = 3
                     }
                     3 -> {
-                        if (renderCount < 3) {
+                        val diagnostics = skiaLayer.renderDiagnostics
+                        if (diagnostics.lastRenderedState?.logicalWidth != SHRUNK_WIDTH.toFloat()) return@tickHandler
+                        pacedVersion = diagnostics.renderVersion
+                        skiaLayer.needRender(throttledToVsync = true)
+                        stage = 4
+                    }
+                    in 4..8 -> {
+                        val diagnostics = skiaLayer.renderDiagnostics
+                        if (diagnostics.renderVersion == pacedVersion) return@tickHandler
+                        check(diagnostics.lastPlatformResult?.throttledToVsync == true)
+                        // Exercise both buffers and reuse them without a resize or CPU sync.
+                        if (stage < 8) {
+                            pacedVersion = diagnostics.renderVersion
+                            skiaLayer.needRender(throttledToVsync = true)
+                            stage++
                             return@tickHandler
                         }
                         timer.stop()
@@ -627,6 +642,8 @@ private class SmokeSession(
             }
             val automationModel = skiaLayer.accessibilityAutomationModel
             val rootPeer = automationModel.root()
+            check(automationModel === skiaLayer.accessibilityAutomationModel)
+            check(rootPeer === automationModel.root())
             check(rootPeer?.nodeId == SmokeAccessibilityProvider.ROOT_ID) {
                 "Expected automation model to expose the root node."
             }
@@ -677,6 +694,7 @@ private class SmokeSession(
                     nodeId = SmokeAccessibilityProvider.BUTTON_ID,
                 )
             )
+            check(automationModel !== skiaLayer.accessibilityAutomationModel)
             val changes = skiaLayer.consumeAccessibilityChanges(versionBeforeChange)
             check(changes.version > versionBeforeChange) {
                 "Expected accessibility change version to advance."

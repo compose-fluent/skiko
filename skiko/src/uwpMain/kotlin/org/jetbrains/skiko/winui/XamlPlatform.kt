@@ -51,11 +51,14 @@ internal fun WinUISkiaHost.enableTabFocus() {
     keyboardTarget().isTabStop = true
 }
 
+private val supportsAutomationControlType by lazy {
+    windows.foundation.metadata.ApiInformation.isMethodPresent(
+        "Windows.UI.Xaml.Automation.AutomationProperties", "SetAutomationControlType"
+    )
+}
+
 internal fun setXamlControlType(element: UIElement, type: AutomationControlType) {
-    if (windows.foundation.metadata.ApiInformation.isMethodPresent(
-            "Windows.UI.Xaml.Automation.AutomationProperties", "SetAutomationControlType"
-        )
-    ) {
+    if (supportsAutomationControlType) {
         AutomationProperties.setAutomationControlType(element, type)
     }
 }

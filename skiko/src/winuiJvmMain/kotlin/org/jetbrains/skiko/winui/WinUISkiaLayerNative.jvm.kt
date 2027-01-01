@@ -1,7 +1,12 @@
 package org.jetbrains.skiko.winui
 
 import org.jetbrains.skia.impl.Library
+import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.security.MessageDigest
 
 internal actual val WinUINullPointer: WinUINativePointer = 0L
 
@@ -26,11 +31,26 @@ internal object WinUINativeLibrary {
         val resource = WinUINativeLibrary::class.java.getResourceAsStream(NATIVE_LIBRARY_RESOURCE)
             ?: return false
         resource.use { input ->
-            val directory = Files.createTempDirectory(NATIVE_LIBRARY_NAME)
+            val bytes = input.readBytes()
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+            val directory = Files.createDirectories(Paths.get(System.getProperty("java.io.tmpdir"), NATIVE_LIBRARY_NAME, digest))
             val library = directory.resolve(NATIVE_LIBRARY_FILE)
-            Files.copy(input, library)
-            library.toFile().deleteOnExit()
-            directory.toFile().deleteOnExit()
+            // Serialize extraction across JVMs and never expose a partially written DLL.
+            FileChannel.open(directory.resolve("extract.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+                channel.lock().use {
+                    if (!Files.isRegularFile(library) || Files.size(library) != bytes.size.toLong() ||
+                        !Files.readAllBytes(library).contentEquals(bytes)
+                    ) {
+                        val temp = Files.createTempFile(directory, "extract-", ".tmp")
+                        try {
+                            Files.write(temp, bytes)
+                            Files.move(temp, library, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                        } finally {
+                            Files.deleteIfExists(temp)
+                        }
+                    }
+                }
+            }
             System.load(library.toAbsolutePath().toString())
             return true
         }

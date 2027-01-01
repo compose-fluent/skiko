@@ -8,6 +8,15 @@ import kotlin.test.assertTrue
 
 class WinUIMingwNativeBridgeSmokeTest {
     @Test
+    fun lockIsReentrantAndReleasesAfterExceptions() {
+        val lock = WinUILock()
+        assertFailsWith<IllegalStateException> {
+            winuiSynchronized(lock) { winuiSynchronized(lock) { error("nested") } }
+        }
+        assertTrue(winuiSynchronized(lock) { true })
+    }
+
+    @Test
     fun bindsTheSelectedXamlPanelInterface() {
         when (SwapChainPanel::class.qualifiedName) {
             "microsoft.ui.xaml.controls.SwapChainPanel" ->

@@ -18,6 +18,7 @@ namespace {
         int register_disable_calls = 0;
         int remove_subclass_calls = 0;
         int def_subclass_calls = 0;
+        int device_rect_calls = 0;
         int event_calls = 0;
         int cancel_calls = 0;
         bool close_during_event = false;
@@ -70,6 +71,7 @@ namespace {
     }
 
     BOOL WINAPI fake_get_pointer_device_rects(HANDLE, RECT* device_rect, RECT* display_rect) {
+        ++active_runtime->device_rect_calls;
         *device_rect = RECT{0, 0, 12'000, 7'000};
         *display_rect = RECT{0, 0, 1'920, 1'080};
         return TRUE;
@@ -371,6 +373,10 @@ namespace {
         dispatch_message_for_test(binding, WM_POINTERUPDATE, MAKEWPARAM(1, 0), 0);
         assert(runtime.event_calls == 1);
         assert(runtime.def_subclass_calls == 2);
+        assert(runtime.device_rect_calls == 1);
+        dispatch_message_for_test(binding, WM_DISPLAYCHANGE, 0, 0);
+        dispatch_message_for_test(binding, WM_POINTERUPDATE, MAKEWPARAM(1, 0), 0);
+        assert(runtime.device_rect_calls == 2);
         destroy_binding_for_test(binding);
 
         FakeRuntime consumed_runtime;

@@ -99,10 +99,13 @@ int32_t skiko_winui_indirect_pointer_emit_smoke(
 #ifdef __cplusplus
 }
 
+#include <deque>
 #include <optional>
 #include <vector>
 
 namespace skiko::winui::indirect {
+
+constexpr uint32_t MaxPointersPerFrame = 32;
 
 enum class EventType : int32_t {
     Press = SKIKO_WINUI_INDIRECT_POINTER_PRESS,
@@ -182,7 +185,8 @@ private:
     uint64_t active_device_id_ = 0;
     bool ignore_until_clean_down_ = false;
     std::vector<PointerState> pointer_states_;
-    std::vector<FrameKey> seen_frames_;
+    std::vector<PointerState> scratch_states_;
+    std::deque<FrameKey> seen_frames_;
 
     ProcessResult malformed_result();
     int64_t timestamp_millis(const POINTER_INFO& pointer_info);

@@ -1,42 +1,29 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class)
+
 package org.jetbrains.skiko.winui
 
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import platform.windows.GetCurrentThreadId
-import platform.windows.SwitchToThread
+import kotlinx.cinterop.*
+import kotlin.native.ref.createCleaner
+import platform.windows.CRITICAL_SECTION
+import platform.windows.DeleteCriticalSection
+import platform.windows.EnterCriticalSection
+import platform.windows.InitializeCriticalSection
+import platform.windows.LeaveCriticalSection
 
-@OptIn(ExperimentalAtomicApi::class)
+// Preserve JVM synchronized's reentrancy without spinning on a contended UI thread.
 internal actual class WinUILock {
-    internal val ownerThreadId = AtomicInt(0)
-    internal val recursionDepth = AtomicInt(0)
+    internal val section = nativeHeap.alloc<CRITICAL_SECTION>().ptr.also { InitializeCriticalSection(it) }
+    private val cleaner = createCleaner(section) {
+        DeleteCriticalSection(it)
+        nativeHeap.free(it)
+    }
 }
 
-@OptIn(ExperimentalAtomicApi::class)
 internal actual inline fun <T> winuiSynchronized(lock: WinUILock, block: () -> T): T {
-    val currentThreadId = GetCurrentThreadId().toInt()
-    if (lock.ownerThreadId.load() == currentThreadId) {
-        lock.recursionDepth.addAndFetch(1)
-        return try {
-            block()
-        } finally {
-            release(lock)
-        }
-    }
-    while (!lock.ownerThreadId.compareAndSet(0, currentThreadId)) {
-        SwitchToThread()
-    }
-    lock.recursionDepth.store(1)
+    EnterCriticalSection(lock.section)
     try {
         return block()
     } finally {
-        release(lock)
-    }
-}
-
-@OptIn(ExperimentalAtomicApi::class)
-@PublishedApi
-internal fun release(lock: WinUILock) {
-    if (lock.recursionDepth.addAndFetch(-1) == 0) {
-        lock.ownerThreadId.store(0)
+        LeaveCriticalSection(lock.section)
     }
 }

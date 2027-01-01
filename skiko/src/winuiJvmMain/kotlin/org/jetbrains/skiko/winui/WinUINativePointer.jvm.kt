@@ -37,3 +37,5 @@ internal actual fun winuiMakeDirect3DRenderTarget(
         sampleCnt = sampleCnt,
         levelCnt = levelCnt,
     )
+
+internal actual val winuiSupportsDeferredCleanup: Boolean = false

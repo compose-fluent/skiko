@@ -133,31 +133,37 @@ internal class WinUIInputInteropCommon(
         if (type == WinUIPointerEventType.RELEASED || type == WinUIPointerEventType.CANCELED) {
             panel.releasePointerCaptures()
         }
+        val properties = point.properties
+        val pos = point.position
+        val deviceType = point.winuiDeviceType()
+        val pen = properties.takeIf { deviceType == WinUIPointerDeviceType.PEN }
+        val touch = properties.takeIf { deviceType == WinUIPointerDeviceType.TOUCH }
+        val wheel = properties.takeIf { type == WinUIPointerEventType.WHEEL }
         val event = WinUIPointerEvent(
             type = type,
             pointerId = point.pointerId.toLong(),
             frameId = point.frameId.toLong(),
-            x = point.position.x,
-            y = point.position.y,
-            deviceType = point.winuiDeviceType(),
-            buttons = point.properties.toWinUIButtons(),
-            buttonChange = point.properties.toWinUIButtonChange(),
-            wheelDelta = point.properties?.mouseWheelDelta ?: 0,
+            x = pos.x,
+            y = pos.y,
+            deviceType = deviceType,
+            buttons = properties.toWinUIButtons(),
+            buttonChange = properties.toWinUIButtonChange(),
+            wheelDelta = wheel?.mouseWheelDelta ?: 0,
             isInContact = point.isInContact,
-            isInRange = point.properties?.isInRange ?: false,
-            isPrimary = point.properties?.isPrimary ?: false,
-            isCanceled = point.properties?.isCanceled ?: false,
-            isHorizontalMouseWheel = point.properties?.isHorizontalMouseWheel ?: false,
-            isBarrelButtonPressed = point.properties?.isBarrelButtonPressed ?: false,
-            isEraser = point.properties?.isEraser ?: false,
-            isInverted = point.properties?.isInverted ?: false,
-            pressure = point.properties?.pressure ?: 0f,
-            orientation = point.properties?.orientation ?: 0f,
-            twist = point.properties?.twist ?: 0f,
-            xTilt = point.properties?.xTilt ?: 0f,
-            yTilt = point.properties?.yTilt ?: 0f,
-            touchConfidence = point.properties?.touchConfidence ?: false,
-            contactRect = point.properties.toWinUIContactRect(),
+            isInRange = properties?.isInRange ?: false,
+            isPrimary = properties?.isPrimary ?: false,
+            isCanceled = properties?.isCanceled ?: false,
+            isHorizontalMouseWheel = wheel?.isHorizontalMouseWheel ?: false,
+            isBarrelButtonPressed = pen?.isBarrelButtonPressed ?: false,
+            isEraser = pen?.isEraser ?: false,
+            isInverted = pen?.isInverted ?: false,
+            pressure = pen?.pressure ?: 0f,
+            orientation = pen?.orientation ?: 0f,
+            twist = pen?.twist ?: 0f,
+            xTilt = pen?.xTilt ?: 0f,
+            yTilt = pen?.yTilt ?: 0f,
+            touchConfidence = touch?.touchConfidence ?: false,
+            contactRect = touch.toWinUIContactRect(),
             modifiers = args.keyModifiers.toWinUIModifiers(),
             timestamp = point.timestamp.toLong(),
         )
@@ -488,10 +494,10 @@ private class WinUIKeyboardModifierState {
 
     val current: WinUIKeyModifiers
         get() = WinUIKeyModifiers(
-            control = hasAny(listOf(VirtualKey.Control, VirtualKey.LeftControl, VirtualKey.RightControl)),
-            alt = hasAny(listOf(VirtualKey.Menu, VirtualKey.LeftMenu, VirtualKey.RightMenu)),
-            shift = hasAny(listOf(VirtualKey.Shift, VirtualKey.LeftShift, VirtualKey.RightShift)),
-            windows = hasAny(listOf(VirtualKey.LeftWindows, VirtualKey.RightWindows)),
+            control = VirtualKey.Control in pressedKeys || VirtualKey.LeftControl in pressedKeys || VirtualKey.RightControl in pressedKeys,
+            alt = VirtualKey.Menu in pressedKeys || VirtualKey.LeftMenu in pressedKeys || VirtualKey.RightMenu in pressedKeys,
+            shift = VirtualKey.Shift in pressedKeys || VirtualKey.LeftShift in pressedKeys || VirtualKey.RightShift in pressedKeys,
+            windows = VirtualKey.LeftWindows in pressedKeys || VirtualKey.RightWindows in pressedKeys,
         )
 
     fun update(key: VirtualKey, pressed: Boolean) {
@@ -504,8 +510,6 @@ private class WinUIKeyboardModifierState {
             pressedKeys -= key
         }
     }
-
-    private fun hasAny(keys: List<VirtualKey>): Boolean = keys.any(pressedKeys::contains)
 }
 
 internal fun WinUITextRange.boundedBy(length: Int): WinUITextRange {
@@ -560,10 +564,12 @@ private fun PointerPointProperties?.toWinUIButtons(): WinUIPointerButtons = if (
     )
 }
 
+private val emptyContactRect = WinUIPointerContactRect(0f, 0f, 0f, 0f)
+
 private fun PointerPointProperties?.toWinUIContactRect(): WinUIPointerContactRect {
     val rect = this?.contactRect
     return if (rect == null) {
-        WinUIPointerContactRect(x = 0f, y = 0f, width = 0f, height = 0f)
+        emptyContactRect
     } else {
         WinUIPointerContactRect(
             x = rect.x,

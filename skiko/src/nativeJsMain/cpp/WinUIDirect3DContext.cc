@@ -4,7 +4,9 @@
 // Without an allocator Skia uses D3D12MA with its default block size of 256 MB: the first block of a
 // heap type takes 32 MB, the next ones 64, 128 and 256 MB, however little of them is used. A WinUI
 // window holds a few textures (glyph atlases, images) and small buffers, so most of that video memory
-// stays unused, and every layer (window, popup, dialog) has a context of its own.
+// stays unused. Keep exact-size heaps even with shared contexts: the packaged Skia headers
+// do not expose D3D12MA PreferredBlockSize, and a pool would retain idle heaps after cleanup.
+// See d2681c27 for working-set measurements and SKIKO_WINUI_D3D12MA for comparisons.
 
 #ifdef SK_DIRECT3D
 

@@ -5,15 +5,18 @@ internal class WinUIAccessibilityAutomationModel(
     private val changeSource: (Long) -> WinUIAccessibilityChanges,
     private val actionHandler: (WinUIAccessibilityActionRequest) -> Boolean,
 ) {
+    private val nodes = mutableMapOf<Long, WinUIAccessibilityAutomationNode>()
+
     val rootId: Long?
         get() = tree?.root?.id
 
     fun node(nodeId: Long): WinUIAccessibilityAutomationNode? {
+        nodes[nodeId]?.let { return it }
         val node = tree?.findNode(nodeId) ?: return null
         return node.toAutomationNode(
             parentId = tree.parentOf(nodeId)?.id,
             childIds = tree.childrenOf(nodeId).map(WinUIAccessibilityNode::id),
-        )
+        ).also { nodes[nodeId] = it }
     }
 
     fun root(): WinUIAccessibilityAutomationNode? =

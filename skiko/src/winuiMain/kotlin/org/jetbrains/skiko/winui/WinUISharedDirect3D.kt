@@ -107,7 +107,7 @@ internal class WinUISharedDirect3D private constructor(
 
         // SKIKO_WINUI_GPU_CLEANUP=0 keeps unused resources until the cache budget is reached.
         private val isCleanupEnabled: Boolean by lazy {
-            winuiEnvironmentVariable("SKIKO_WINUI_GPU_CLEANUP") != "0"
+            winuiSupportsDeferredCleanup && winuiEnvironmentVariable("SKIKO_WINUI_GPU_CLEANUP") != "0"
         }
 
         // SKIKO_WINUI_SHARE_DEVICE=0 gives every layer a device of its own again (for comparisons).

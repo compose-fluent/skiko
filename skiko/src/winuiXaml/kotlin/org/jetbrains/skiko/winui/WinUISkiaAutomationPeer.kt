@@ -16,7 +16,7 @@ internal class WinUISkiaAutomationPeer(
         get() = layer.accessibilityAutomationModel
 
     private val node: WinUIAccessibilityAutomationNode?
-        get() = nodeId?.let(model::node) ?: model.root()
+        get() = if (nodeId == null) model.root() else model.node(nodeId) ?: model.root()
 
     override fun getPatternCore(patternInterface: PatternInterface): Any? {
         val currentNode = node ?: return null

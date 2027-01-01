@@ -27,3 +27,5 @@ internal expect fun winuiMakeDirect3DRenderTarget(
     sampleCnt: Int,
     levelCnt: Int,
 ): BackendRenderTarget
+
+internal expect val winuiSupportsDeferredCleanup: Boolean

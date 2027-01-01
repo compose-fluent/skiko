@@ -26,6 +26,9 @@ class WinUISkiaHostPanel : Grid(), WinUISkiaHost {
     private var layer: WinUISkiaLayer? = null
 
     init {
+        // 8bb9b640: after resize, a full-size opaque SwapChainPanel can be promoted to an
+        // independent opaque composition path that ignores DXGI_ALPHA_MODE_PREMULTIPLIED
+        // and breaks MicaBackdrop/DesktopAcrylicBackdrop. Keep opacity just below 1.
         renderPanel.opacity = 0.999999
         children.add(renderPanel)
     }

@@ -589,6 +589,8 @@ tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
                 "/std:c++20",
                 "/EHsc",
                 "/utf-8",
+                "/O2",
+                "/DNDEBUG",
                 "/DSK_DIRECT3D",
                 "/I\"${jdkHome.resolve("include")}\"",
                 "/I\"${jdkHome.resolve("include/win32")}\"",
@@ -602,6 +604,8 @@ tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
             "link.exe",
             "/NOLOGO",
             "/DLL",
+            "/OPT:REF",
+            "/OPT:ICF",
             "/OUT:\"$outputDll\"",
             "/IMPLIB:\"$outputLib\"",
         ).plus(objectFiles.map { "\"$it\"" }).plus(
@@ -841,8 +845,9 @@ val compileWinuiMingwSkikoNativeWindowsX64 by tasks.registering {
             buildString {
                 appendLine("/NOLOGO")
                 appendLine("/DLL")
-                if (uwp) appendLine("/APPCONTAINER /OPT:REF")
+                if (uwp) appendLine("/APPCONTAINER")
                 appendLine("/DEBUG")
+                appendLine("/OPT:REF")
                 appendLine("/OPT:ICF")
                 appendLine("/OUT:${dll.toResponseFilePath()}")
                 appendLine("/IMPLIB:${importLib.toResponseFilePath()}")
@@ -999,6 +1004,7 @@ val compileWinuiSkikoWindowsX64 by tasks.registering {
                 appendLine("/NOLOGO")
                 appendLine("/DLL")
                 appendLine("/DEBUG")
+                appendLine("/OPT:REF")
                 appendLine("/OPT:ICF")
                 // interop.hh declares the helpers shared with Skiko extension modules as dllimport,
                 // and this DLL is the one defining them.
