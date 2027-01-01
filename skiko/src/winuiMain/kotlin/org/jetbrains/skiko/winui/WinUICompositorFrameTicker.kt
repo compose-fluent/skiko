@@ -1,8 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.dispatching.DispatcherQueue
-import microsoft.ui.dispatching.DispatcherQueueHandler
-import microsoft.ui.xaml.media.CompositionTarget
 import windows.foundation.EventHandler
 import windows.foundation.EventRegistrationToken
 

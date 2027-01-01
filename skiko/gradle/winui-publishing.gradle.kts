@@ -9,6 +9,10 @@ import org.gradle.plugins.signing.SigningExtension
 
 plugins.apply("signing")
 
+val uwp = providers.gradleProperty("skiko.winui.uwp").orNull == "true"
+val artifactBase = if (uwp) "skiko-uwp" else "skiko-winui"
+val frameworkName = if (uwp) "UWP" else "WinUI"
+
 val skikoRelease = SkikoWinuiRelease.load(rootProject)
 val skikoVersion = providers.provider { SkikoProperties(rootProject).deployVersion }
 val skikoWinuiGroup = providers.gradleProperty("skiko.winui.group")
@@ -117,7 +121,7 @@ extensions.configure<PublishingExtension>("publishing") {
     repositories {
         maven {
             name = "BuildRepo"
-            url = rootProject.layout.buildDirectory.dir("repo").get().asFile.toURI()
+            url = rootProject.file("build/repo").toURI()
         }
         maven {
             name = "MavenCentral"
@@ -165,20 +169,20 @@ extensions.configure<PublishingExtension>("publishing") {
 
         named("kotlinMultiplatform", MavenPublication::class.java) {
             configureSkikoWinuiPom(
-                displayName = "Skiko WinUI",
-                displayDescription = "AWT-free Skiko WinUI backend",
+                displayName = "Skiko $frameworkName",
+                displayDescription = "AWT-free Skiko $frameworkName backend",
                 javadocJarTaskName = "skikoWinuiJavadocJar",
             )
-            artifactId = "skiko-winui"
+            artifactId = "${artifactBase}"
         }
         named("winuiJvm", MavenPublication::class.java) {
             configureSkikoWinuiPom(
-                displayName = "Skiko WinUI JVM",
-                displayDescription = "AWT-free Skiko WinUI JVM backend",
+                displayName = "Skiko $frameworkName JVM",
+                displayDescription = "AWT-free Skiko $frameworkName JVM backend",
                 javadocJarTaskName = "skikoWinuiJvmJavadocJar",
             )
-            artifactId = "skiko-winui-jvm"
-            pom.withXml {
+            artifactId = "${artifactBase}-jvm"
+            if (!uwp) pom.withXml {
                 val root = asNode()
                 val dependencies = (root.get("dependencies") as groovy.util.NodeList)
                     .filterIsInstance<groovy.util.Node>()
@@ -186,23 +190,23 @@ extensions.configure<PublishingExtension>("publishing") {
                     ?: root.appendNode("dependencies")
                 dependencies.appendNode("dependency").apply {
                     appendNode("groupId", skikoWinuiGroup.get())
-                    appendNode("artifactId", "skiko-winui-windows")
+                    appendNode("artifactId", "${artifactBase}-windows")
                     appendNode("version", skikoVersion.get())
                     appendNode("scope", "runtime")
                 }
             }
         }
-        create("skikoWinuiWindowsRuntime", MavenPublication::class.java) {
+        if (!uwp) create("skikoWinuiWindowsRuntime", MavenPublication::class.java) {
             groupId = skikoWinuiGroup.get()
-            artifactId = "skiko-winui-windows"
+            artifactId = "${artifactBase}-windows"
             version = skikoVersion.get()
             artifact(tasks.named<Jar>("skikoWinuiWindowsRuntimeJar"))
             artifact(tasks.named("skikoWinuiWindowsRuntimeSourcesJar"))
             artifact(tasks.named("skikoWinuiWindowsRuntimeJavadocJar"))
             pom {
                 configureUpstreamIdentity()
-                name.set("Skiko WinUI Windows Runtime")
-                description.set("Windows native runtime for the AWT-free Skiko WinUI backend")
+                name.set("Skiko $frameworkName Windows Runtime")
+                description.set("Windows native runtime for the AWT-free Skiko $frameworkName backend")
                 url.set("https://github.com/compose-fluent/skiko")
                 licenses {
                     license {
@@ -226,15 +230,15 @@ extensions.configure<PublishingExtension>("publishing") {
         }
         create("skikoWinuiMingwRuntime", MavenPublication::class.java) {
             groupId = skikoWinuiGroup.get()
-            artifactId = "skiko-winui-mingw-runtime"
+            artifactId = "${artifactBase}-mingw-runtime"
             version = skikoVersion.get()
             artifact(tasks.named<Jar>("skikoWinuiMingwRuntimeJar"))
             artifact(tasks.named("skikoWinuiMingwRuntimeSourcesJar"))
             artifact(tasks.named("skikoWinuiMingwRuntimeJavadocJar"))
             pom {
                 configureUpstreamIdentity()
-                name.set("Skiko WinUI MinGW Runtime")
-                description.set("Kotlin/Native mingwX64 native runtime for the AWT-free Skiko WinUI backend")
+                name.set("Skiko $frameworkName MinGW Runtime")
+                description.set("Kotlin/Native mingwX64 native runtime for the AWT-free Skiko $frameworkName backend")
                 url.set("https://github.com/compose-fluent/skiko")
                 licenses {
                     license {
@@ -259,11 +263,11 @@ extensions.configure<PublishingExtension>("publishing") {
         if (winuiMingwEnabled.get()) {
             named("winuiMingw", MavenPublication::class.java) {
                 configureSkikoWinuiPom(
-                    displayName = "Skiko WinUI MinGW",
-                    displayDescription = "AWT-free Skiko WinUI Kotlin/Native mingwX64 backend",
+                    displayName = "Skiko $frameworkName MinGW",
+                    displayDescription = "AWT-free Skiko $frameworkName Kotlin/Native mingwX64 backend",
                     javadocJarTaskName = "skikoWinuiMingwJavadocJar",
                 )
-                artifactId = "skiko-winui-mingw"
+                artifactId = "${artifactBase}-mingw"
                 pom.withXml {
                     val root = asNode()
                     val dependencies = (root.get("dependencies") as groovy.util.NodeList)
@@ -272,7 +276,7 @@ extensions.configure<PublishingExtension>("publishing") {
                         ?: root.appendNode("dependencies")
                     dependencies.appendNode("dependency").apply {
                         appendNode("groupId", skikoWinuiGroup.get())
-                        appendNode("artifactId", "skiko-winui-mingw-runtime")
+                        appendNode("artifactId", "${artifactBase}-mingw-runtime")
                         appendNode("version", skikoVersion.get())
                         appendNode("scope", "runtime")
                     }
@@ -305,7 +309,7 @@ tasks.register("publishSkikoWinuiToMavenLocal") {
         publicationTasks += "publishWinuiMingwPublicationToMavenLocal"
         publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToMavenLocal"
     }
-    dependsOn(publicationTasks)
+    dependsOn(publicationTasks.filterNot { uwp && it.startsWith("publishSkikoWinuiWindowsRuntime") })
 }
 
 tasks.register("publishSkikoWinuiToBuildRepo") {
@@ -320,7 +324,7 @@ tasks.register("publishSkikoWinuiToBuildRepo") {
         publicationTasks += "publishWinuiMingwPublicationToBuildRepoRepository"
         publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToBuildRepoRepository"
     }
-    dependsOn(publicationTasks)
+    dependsOn(publicationTasks.filterNot { uwp && it.startsWith("publishSkikoWinuiWindowsRuntime") })
 }
 
 tasks.register("publishSkikoWinuiToMavenCentral") {
@@ -335,5 +339,5 @@ tasks.register("publishSkikoWinuiToMavenCentral") {
         publicationTasks += "publishWinuiMingwPublicationToMavenCentralRepository"
         publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToMavenCentralRepository"
     }
-    dependsOn(publicationTasks)
+    dependsOn(publicationTasks.filterNot { uwp && it.startsWith("publishSkikoWinuiWindowsRuntime") })
 }

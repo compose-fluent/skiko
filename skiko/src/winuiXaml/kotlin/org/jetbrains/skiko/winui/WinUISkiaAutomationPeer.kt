@@ -1,11 +1,6 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.xaml.automation.peers.AutomationControlType
-import microsoft.ui.xaml.automation.peers.AutomationLiveSetting
-import microsoft.ui.xaml.automation.peers.AutomationNavigationDirection
-import microsoft.ui.xaml.automation.peers.AutomationOrientation
 import microsoft.ui.xaml.automation.peers.AutomationPeer
-import microsoft.ui.xaml.automation.peers.PatternInterface
 import windows.foundation.Point
 import windows.foundation.Rect
 
@@ -14,7 +9,7 @@ internal class WinUISkiaAutomationPeer(
     private val nodeId: Long? = null,
 ) : AutomationPeer() {
     private var cachedChildIds: List<Long> = emptyList()
-    private var cachedChildren: MutableList<AutomationPeer> = mutableListOf()
+    private var cachedChildren: MutableList<AutomationPeer?> = mutableListOf()
     private val cachedPatterns = mutableMapOf<PatternInterface, WinUIAccessibilityAutomationPatternProvider>()
 
     private val model: WinUIAccessibilityAutomationModel
@@ -42,7 +37,7 @@ internal class WinUISkiaAutomationPeer(
     override fun getBoundingRectangleCore(): Rect =
         node?.bounds?.toWinRTRect() ?: Rect(0f, 0f, 0f, 0f)
 
-    override fun getChildrenCore(): MutableList<AutomationPeer> {
+    override fun getChildrenCore(): MutableList<AutomationPeer?> {
         val childIds = node?.childIds.orEmpty()
         if (childIds != cachedChildIds) {
             cachedChildIds = childIds

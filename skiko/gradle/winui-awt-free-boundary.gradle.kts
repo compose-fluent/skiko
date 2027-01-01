@@ -9,7 +9,7 @@ val checkWinuiAwtFreeBoundary by tasks.registering {
             layout.projectDirectory.file("gradle/winui-publishing.gradle.kts").asFile,
             layout.projectDirectory.file("gradle/winui-smoke.gradle.kts").asFile,
         ) + fileTree(layout.projectDirectory.dir("src")) {
-            include("winui*/**/*.kt", "winui*/**/*.java", "winui*/**/*.cc", "winui*/**/*.cpp", "winui*/**/*.h", "winui*/**/*.hh")
+            include("uwp*/**/*.kt", "winui*/**/*.kt", "winui*/**/*.java", "winui*/**/*.cc", "winui*/**/*.cpp", "winui*/**/*.h", "winui*/**/*.hh")
         }.files
     }
     inputs.files(checkedFiles)

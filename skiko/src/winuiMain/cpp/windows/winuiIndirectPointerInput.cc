@@ -1,5 +1,20 @@
 #include "winuiIndirectPointerInput.h"
 
+#ifdef SKIKO_UWP
+// AppContainer uses XAML routed input. Never subclass a desktop HWND here.
+extern "C" {
+    void* skiko_winui_indirect_pointer_create(
+        void*, void*, SkikoWinUIIndirectPointerEventCallback,
+        SkikoWinUIIndirectPointerCancelCallback, int32_t* reason
+    ) {
+        if (reason) *reason = SKIKO_WINUI_INDIRECT_POINTER_API_NOT_PRESENT;
+        return nullptr;
+    }
+
+    bool skiko_winui_indirect_pointer_cancel(void*) { return true; }
+    bool skiko_winui_indirect_pointer_close(void*) { return true; }
+    bool skiko_winui_indirect_pointer_is_active(void*) { return false; }
+#else
 #ifdef SKIKO_WINUI_MINGW
 #include <ole2.h>
 #else
@@ -949,6 +964,7 @@ extern "C" {
         return native_binding != nullptr && native_binding->is_active();
     }
 
+#endif // SKIKO_UWP
     int32_t skiko_winui_indirect_pointer_emit_smoke(
         void* context,
         SkikoWinUIIndirectPointerEventCallback event_callback,

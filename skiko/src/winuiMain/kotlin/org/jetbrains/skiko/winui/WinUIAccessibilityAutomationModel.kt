@@ -1,10 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.xaml.automation.peers.AutomationControlType
-import microsoft.ui.xaml.automation.peers.AutomationEvents
-import microsoft.ui.xaml.automation.peers.AutomationStructureChangeType
-import microsoft.ui.xaml.automation.peers.PatternInterface
-
 internal class WinUIAccessibilityAutomationModel(
     private val tree: WinUIAccessibilityTree?,
     private val changeSource: (Long) -> WinUIAccessibilityChanges,

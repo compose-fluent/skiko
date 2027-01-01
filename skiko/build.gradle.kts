@@ -42,6 +42,7 @@ import org.jetbrains.skiko.build.context.supportNativeIosSimulatorArm64
 import org.jetbrains.skiko.build.context.supportNativeIosX64
 import org.jetbrains.skiko.build.context.supportNativeLinux
 import org.jetbrains.skiko.build.context.supportNativeMac
+import org.jetbrains.skiko.build.context.supportNativeWindows
 import org.jetbrains.skiko.build.context.supportNativeTvosArm64
 import org.jetbrains.skiko.build.context.supportNativeTvosSimulatorArm64
 import org.jetbrains.skiko.build.context.supportNativeTvosX64
@@ -72,6 +73,10 @@ plugins {
     signing
     org.gradle.crypto.checksum
     org.jetbrains.kotlinx.benchmark
+}
+
+if (providers.gradleProperty("skiko.winui.uwp").orNull == "true") {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/uwp"))
 }
 
 if (supportAndroid) {

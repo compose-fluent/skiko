@@ -1,18 +1,16 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.dispatching.DispatcherQueue
-import microsoft.ui.dispatching.DispatcherQueueTimer
 import windows.foundation.EventRegistrationToken
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 class WinUIDispatcherTimer(
-    dispatcherQueue: DispatcherQueue = DispatcherQueue.getForCurrentThread(),
+    dispatcherQueue: DispatcherQueue = currentXamlDispatcherQueue(),
     private val interval: Duration = 16.milliseconds,
     private val repeating: Boolean = true,
     private val onTick: () -> Unit,
 ) : AutoCloseable {
-    private val timer: DispatcherQueueTimer = dispatcherQueue.createTimer()
+    private val timer: DispatcherQueueTimer = checkNotNull(dispatcherQueue.createTimer())
     private var tickToken: EventRegistrationToken? = null
     private var isClosed = false
 
@@ -58,7 +56,7 @@ class WinUIDispatcherTimer(
 class WinUIFrameScheduler(
     private val layer: WinUISkiaLayerSurface,
     @Suppress("UNUSED_PARAMETER") interval: Duration = 16.milliseconds,
-    dispatcherQueue: DispatcherQueue = DispatcherQueue.getForCurrentThread(),
+    dispatcherQueue: DispatcherQueue = currentXamlDispatcherQueue(),
     private val throttledToVsync: Boolean = true,
 ) : AutoCloseable {
     private val ticker = WinUICompositorFrameTicker(dispatcherQueue) {
@@ -80,3 +78,6 @@ class WinUIFrameScheduler(
         ticker.close()
     }
 }
+
+internal fun currentXamlDispatcherQueue(): DispatcherQueue =
+    checkNotNull(DispatcherQueue.getForCurrentThread()) { "A XAML dispatcher is required on this thread" }

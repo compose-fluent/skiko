@@ -1,16 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.input.PointerDeviceType
-import microsoft.ui.input.PointerPointProperties
-import microsoft.ui.input.PointerUpdateKind
-import microsoft.ui.xaml.FocusState
-import microsoft.ui.xaml.RoutedEventHandler
-import microsoft.ui.xaml.controls.SwapChainPanel
-import microsoft.ui.xaml.input.CharacterReceivedRoutedEventArgs
-import microsoft.ui.xaml.input.KeyEventHandler
-import microsoft.ui.xaml.input.KeyRoutedEventArgs
-import microsoft.ui.xaml.input.PointerEventHandler
-import microsoft.ui.xaml.input.PointerRoutedEventArgs
 import windows.foundation.EventRegistrationToken
 import windows.foundation.Rect
 import windows.system.VirtualKey
@@ -108,37 +97,38 @@ internal class WinUIInputInteropCommon(
         pointerToken(panel.pointerCanceled::add, panel.pointerCanceled::remove, WinUIPointerEventType.CANCELED)
         pointerToken(panel.pointerCaptureLost::add, panel.pointerCaptureLost::remove, WinUIPointerEventType.CAPTURE_LOST)
 
-        val keyDownToken = panel.keyDown.add(KeyEventHandler { _, args ->
+        val keyboard = layer.keyboardTarget
+        val keyDownToken = keyboard.keyDown.add(KeyEventHandler { _, args ->
             handleKeyEvent(pressed = true, args)
         })
-        eventTokens += WinUIInputEventToken(keyDownToken, panel.keyDown::remove)
+        eventTokens += WinUIInputEventToken(keyDownToken, keyboard.keyDown::remove)
 
-        val keyUpToken = panel.keyUp.add(KeyEventHandler { _, args ->
+        val keyUpToken = keyboard.keyUp.add(KeyEventHandler { _, args ->
             handleKeyEvent(pressed = false, args)
         })
-        eventTokens += WinUIInputEventToken(keyUpToken, panel.keyUp::remove)
+        eventTokens += WinUIInputEventToken(keyUpToken, keyboard.keyUp::remove)
 
-        val characterReceivedToken = panel.characterReceived.add { _, args ->
+        val characterReceivedToken = keyboard.characterReceived.add { _, args ->
             handleTextInputEvent(args)
         }
-        eventTokens += WinUIInputEventToken(characterReceivedToken, panel.characterReceived::remove)
+        eventTokens += WinUIInputEventToken(characterReceivedToken, keyboard.characterReceived::remove)
 
-        val gotFocusToken = panel.gotFocus.add(RoutedEventHandler { _, _ ->
+        val gotFocusToken = keyboard.gotFocus.add(RoutedEventHandler { _, _ ->
             handleFocusEvent(focused = true)
         })
-        eventTokens += WinUIInputEventToken(gotFocusToken, panel.gotFocus::remove)
+        eventTokens += WinUIInputEventToken(gotFocusToken, keyboard.gotFocus::remove)
 
-        val lostFocusToken = panel.lostFocus.add(RoutedEventHandler { _, _ ->
+        val lostFocusToken = keyboard.lostFocus.add(RoutedEventHandler { _, _ ->
             handleFocusEvent(focused = false)
         })
-        eventTokens += WinUIInputEventToken(lostFocusToken, panel.lostFocus::remove)
+        eventTokens += WinUIInputEventToken(lostFocusToken, keyboard.lostFocus::remove)
     }
 
     private fun handlePointerEvent(type: WinUIPointerEventType, args: PointerRoutedEventArgs) {
-        val point = args.getCurrentPoint(panel)
+        val point = args.getCurrentPoint(panel) ?: return
         if (type == WinUIPointerEventType.PRESSED) {
             args.pointer?.let(panel::capturePointer)
-            panel.focus(FocusState.Pointer)
+            layer.keyboardTarget.focus(FocusState.Pointer)
         }
         if (type == WinUIPointerEventType.RELEASED || type == WinUIPointerEventType.CANCELED) {
             panel.releasePointerCaptures()
@@ -149,7 +139,7 @@ internal class WinUIInputInteropCommon(
             frameId = point.frameId.toLong(),
             x = point.position.x,
             y = point.position.y,
-            deviceType = point.pointerDeviceType.toWinUIDeviceType(),
+            deviceType = point.winuiDeviceType(),
             buttons = point.properties.toWinUIButtons(),
             buttonChange = point.properties.toWinUIButtonChange(),
             wheelDelta = point.properties?.mouseWheelDelta ?: 0,
@@ -231,7 +221,7 @@ internal class WinUIInputInteropCommon(
         textCompositionInterop.onFocusChanged(focused)
         val event = WinUIFocusEvent(
             focused = focused,
-            focusState = panel.focusState.toWinUIFocusState(),
+            focusState = layer.focusState,
         )
         layer.inputHandler?.onFocusEvent(event)
     }
@@ -316,7 +306,7 @@ private class WinUITextCompositionInterop(
     private fun ensureEditContext(): CoreTextEditContext? {
         editContext?.let { return it }
         val context = runCatching {
-            CoreTextServicesManager.getForCurrentView().createEditContext()
+            CoreTextServicesManager.getForCurrentView()?.createEditContext()
         }.getOrNull() ?: return null
         context.name = "Skiko WinUI"
         context.inputScope = CoreTextInputScope.Text
@@ -551,11 +541,10 @@ private fun WinUIRect.toRect(): Rect =
 private fun String.slice(range: WinUITextRange): String =
     substring(range.start, range.end)
 
-private fun PointerDeviceType.toWinUIDeviceType(): WinUIPointerDeviceType = when (this) {
+internal fun PointerDeviceType.toWinUIDeviceType(): WinUIPointerDeviceType = when (this) {
     PointerDeviceType.Touch -> WinUIPointerDeviceType.TOUCH
     PointerDeviceType.Pen -> WinUIPointerDeviceType.PEN
     PointerDeviceType.Mouse -> WinUIPointerDeviceType.MOUSE
-    PointerDeviceType.Touchpad -> WinUIPointerDeviceType.TOUCHPAD
     else -> WinUIPointerDeviceType.UNKNOWN
 }
 

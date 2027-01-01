@@ -1,6 +1,7 @@
 import org.gradle.jvm.tasks.Jar
 import java.security.MessageDigest
 
+val uwp = providers.gradleProperty("skiko.winui.uwp").orNull == "true"
 val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 val winuiNativeVsPath = providers.gradleProperty("skiko.winui.vsPath")
     .orElse(providers.environmentVariable("SKIKO_VSBT_PATH"))
@@ -30,7 +31,7 @@ val winuiIndirectPointerNativeTestSource =
 val winuiIndirectPointerNativeTestOutputDir =
     layout.buildDirectory.dir("native/winuiIndirectPointerTest/windowsX64")
 val winuiJvmNativeOutputDir = layout.buildDirectory.dir("native/winuiJvm/windowsX64")
-val winuiJvmNativeNuGetInstallDir = layout.buildDirectory.dir("tmp/compileWinuiJvmNativeWindowsX64/nuget-install")
+val winuiJvmNativeNuGetInstallDir = layout.buildDirectory.dir("tmp/compileWinuiJvmNativeWindowsX64/nuget-install-$winuiNativeWindowsAppSdkVersion")
 val winuiJvmNativeResourceDir = layout.buildDirectory.dir("generated/winuiJvmNativeResources")
 val winuiJvmNativeResourcePath = "org/jetbrains/skiko/winui/native/windows-x64"
 val winuiMingwNativeOutputDir = layout.buildDirectory.dir("native/winuiMingw/windowsX64")
@@ -632,12 +633,12 @@ val copyWinuiJvmNativeWindowsX64 by tasks.registering(Copy::class) {
     into(winuiJvmNativeResourceDir.map { it.dir(winuiJvmNativeResourcePath) })
 }
 
-tasks.named<Copy>("processWinuiJvmMainResources") {
+if (!uwp) tasks.named<Copy>("processWinuiJvmMainResources") {
     dependsOn(copyWinuiJvmNativeWindowsX64)
     from(winuiJvmNativeResourceDir)
 }
 
-tasks.named<Copy>("winuiJvmProcessResources") {
+if (!uwp) tasks.named<Copy>("winuiJvmProcessResources") {
     dependsOn(copyWinuiJvmNativeWindowsX64)
     from(winuiJvmNativeResourceDir)
 }
@@ -645,7 +646,7 @@ tasks.named<Copy>("winuiJvmProcessResources") {
 val compileWinuiMingwNativeWindowsX64 by tasks.registering {
     group = "build"
     description = "Compiles the skiko-winui Kotlin/Native mingwX64 Direct3D bridge as a static archive."
-    dependsOn(resolveWinuiJvmNativeWindowsAppSdk)
+    inputs.property("uwp", uwp)
     // On a clean host, provision LLVM and the MinGW sysroot before this prerequisite
     // of Kotlin/Native compilation runs. Explicit toolchains need no provisioning.
     if (isWindowsHost &&
@@ -702,12 +703,6 @@ val compileWinuiMingwNativeWindowsX64 by tasks.registering {
             )
         }
 
-        val winuiDxInteropHeader = fileTree(winuiJvmNativeNuGetInstallDir.get().asFile) {
-            include("**/include/microsoft.ui.xaml.media.dxinterop.h")
-        }.files.firstOrNull()
-            ?: throw GradleException("WinUI dxinterop header was not resolved from Microsoft.WindowsAppSDK NuGet.")
-        val winuiIncludeDir = winuiDxInteropHeader.parentFile
-
         val outputDir = winuiMingwNativeOutputDir.get().asFile
         val objectsDir = winuiMingwNativeObjectsDir.get().asFile
         val objectFiles = nativeSources.map { source ->
@@ -736,9 +731,10 @@ val compileWinuiMingwNativeWindowsX64 by tasks.registering {
                     "-D_WIN32_WINNT=0x0A00",
                     "-DWIN32_LEAN_AND_MEAN",
                     "-DNOMINMAX",
-                    "-I${winuiIncludeDir.absolutePath}",
+
                     "-I${winuiIndirectPointerNativeHeader.asFile.parentFile.absolutePath}",
                 ) +
+                    (if (uwp) listOf("-DSKIKO_UWP") else emptyList()) +
                     mingwCppIncludes.flatMap { listOf("-isystem", it.absolutePath) } +
                     windowsSdkIncludes.flatMap { listOf("-idirafter", it.absolutePath) } +
                     listOf(
@@ -823,6 +819,7 @@ val compileWinuiMingwSkikoNativeWindowsX64 by tasks.registering {
                     appendLine("/GR-")
                     appendLine("/FS")
                     appendLine("/MT")
+                    if (uwp) appendLine("/DSKIKO_UWP")
                     skikoWinuiMainDefines().forEach { appendLine("/D$it") }
                     includeDirs.filter(File::isDirectory).forEach { appendLine("/I${it.toResponseFilePath()}") }
                     appendLine("/Fo${obj.toResponseFilePath()}")
@@ -844,6 +841,7 @@ val compileWinuiMingwSkikoNativeWindowsX64 by tasks.registering {
             buildString {
                 appendLine("/NOLOGO")
                 appendLine("/DLL")
+                if (uwp) appendLine("/APPCONTAINER /OPT:REF")
                 appendLine("/DEBUG")
                 appendLine("/OPT:ICF")
                 appendLine("/OUT:${dll.toResponseFilePath()}")
@@ -854,7 +852,7 @@ val compileWinuiMingwSkikoNativeWindowsX64 by tasks.registering {
                 appendLine("/alternatename:__std_remove_8=skiko_winui___std_remove_8")
                 objectFiles.forEach { appendLine(it.toResponseFilePath()) }
                 skikoWinuiMainSkiaLibs(skiaLibDir).forEach { appendLine(it.toResponseFilePath()) }
-                skikoWinuiMainSystemLibs().forEach { appendLine(it) }
+                skikoWinuiMainSystemLibs().filterNot { uwp && it == "OpenGL32.lib" }.forEach { appendLine(it) }
             }
         )
 

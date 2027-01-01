@@ -1,8 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.dispatching.DispatcherQueue
-import microsoft.ui.dispatching.DispatcherQueueHandler
-
 /**
  * Coalesces render requests of a layer and runs them on its UI thread.
  *

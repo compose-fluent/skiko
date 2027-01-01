@@ -1,8 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.xaml.RoutedEventHandler
-import microsoft.ui.xaml.Window
-
 enum class WinUIIndirectPointerInputUnavailableReason {
     API_NOT_PRESENT,
     HWND_UNAVAILABLE,
@@ -76,6 +73,7 @@ internal fun createWinUIIndirectPointerInputBinding(
     )
 }
 
+@OptIn(io.github.composefluent.winrt.runtime.InternalWinRTApi::class)
 fun Window.bindWinUIIndirectPointerInput(
     layer: WinUISkiaLayerSurface,
 ): WinUIIndirectPointerInputBinding {

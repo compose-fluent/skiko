@@ -1,7 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.xaml.FrameworkElement
-import microsoft.ui.xaml.controls.SwapChainPanel
 import org.jetbrains.skia.PixelGeometry
 import org.jetbrains.skiko.GraphicsApi
 import org.jetbrains.skiko.SkikoRenderDelegate

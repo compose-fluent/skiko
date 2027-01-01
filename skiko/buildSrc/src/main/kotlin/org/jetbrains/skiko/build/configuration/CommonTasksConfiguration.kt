@@ -399,7 +399,8 @@ fun Project.configureKotlinCompilerOptions() {
         }
     }
     tasks.withType<KotlinJvmCompile>().configureEach {
-        compilerOptions.jvmTarget.set(JvmTarget.JVM_11)
+        // The Windows toolkit sets -Xjdk-release on the layer and projection compilations.
+        if (!name.endsWith("WinuiJvm")) compilerOptions.jvmTarget.set(JvmTarget.JVM_11)
     }
     // Skiko bindings use kotlin.native.SymbolName, which is internal to Kotlin/Native (KT-46649).
     tasks.withType<KotlinNativeCompile>().configureEach {

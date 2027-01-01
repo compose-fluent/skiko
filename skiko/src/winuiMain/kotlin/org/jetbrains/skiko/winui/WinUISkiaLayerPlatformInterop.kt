@@ -2,8 +2,8 @@ package org.jetbrains.skiko.winui
 
 import io.github.composefluent.winrt.runtime.ComObjectReference
 import io.github.composefluent.winrt.runtime.Guid
-import microsoft.ui.xaml.controls.SwapChainPanel
 
+@OptIn(io.github.composefluent.winrt.runtime.InternalWinRTApi::class)
 internal class WinUISkiaLayerPlatformInterop(
     layer: WinUISkiaLayer,
     private val panel: SwapChainPanel,
@@ -57,7 +57,7 @@ internal class WinUISkiaLayerPlatformInterop(
     }
 
     private companion object {
-        private val SWAP_CHAIN_PANEL_NATIVE_IID = Guid("63AAD0B8-7C24-40FF-85A8-640D944CC325")
+        private val SWAP_CHAIN_PANEL_NATIVE_IID = Guid(swapChainPanelNativeId)
     }
 }
 

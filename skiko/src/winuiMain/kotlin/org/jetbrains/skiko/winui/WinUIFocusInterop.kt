@@ -1,7 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.xaml.FocusState
-
 internal fun FocusState.toWinUIFocusState(): WinUIFocusState = when (this) {
     FocusState.Unfocused -> WinUIFocusState.UNFOCUSED
     FocusState.Pointer -> WinUIFocusState.POINTER

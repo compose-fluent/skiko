@@ -1,11 +1,6 @@
 package org.jetbrains.skiko.winui
 
 import io.github.composefluent.winrt.runtime.asWinRT
-import microsoft.ui.dispatching.DispatcherQueue
-import microsoft.ui.xaml.FrameworkElement
-import microsoft.ui.xaml.RoutedEventHandler
-import microsoft.ui.xaml.SizeChangedEventHandler
-import microsoft.ui.xaml.Window
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.PixelGeometry
 import org.jetbrains.skia.runRestoringState
@@ -30,11 +25,12 @@ class WinUISkiaLayer(
             invalidateAccessibility()
         }
 
-    internal val dispatcherQueue: DispatcherQueue = DispatcherQueue.getForCurrentThread()
+    internal val dispatcherQueue: DispatcherQueue = currentXamlDispatcherQueue()
     private val hostPanel = createWinUISkiaHost()
     override val renderPanel = hostPanel.renderPanel
     private val panel = renderPanel
     private val platformInterop = WinUISkiaLayerPlatformInterop(this, panel)
+    internal val keyboardTarget = hostPanel.keyboardTarget()
     private val inputInterop = createWinUIInputInterop(this, panel)
     private val accessibilityInterop = WinUIAccessibilityInterop(hostPanel.component)
     private var rootAccessibilityPeer: WinUISkiaAutomationPeer? = null
@@ -91,8 +87,7 @@ class WinUISkiaLayer(
         unloadedToken = hostPanel.component.unloaded.add(RoutedEventHandler { _, _ ->
             onUnloaded()
         })
-        hostPanel.component.isTabStop = true
-        panel.isTabStop = true
+        hostPanel.enableTabFocus()
         accessibilityInterop.update(accessibilityInfo)
     }
 
@@ -126,13 +121,13 @@ class WinUISkiaLayer(
         get() = logicalRenderHeight()
 
     override val focusState: WinUIFocusState
-        get() = panel.focusState.toWinUIFocusState()
+        get() = keyboardTarget.focusState.toWinUIFocusState()
 
     override fun attachTo(container: Any) {
         check(!isDisposed) { "WinUISkiaLayer is disposed" }
         val window = container.toWinUIWindowOrNull()
             ?: throw IllegalArgumentException(
-                "WinUISkiaLayer.attachTo expects a Microsoft.UI.Xaml.Window, got ${container::class.qualifiedName}."
+                "WinUISkiaLayer.attachTo expects a XAML Window, got ${container::class.qualifiedName}."
             )
         detach()
         attachedWindowBinding = window.hostWinUISkiaLayer(
@@ -150,7 +145,7 @@ class WinUISkiaLayer(
 
     override fun requestFocus(focusState: WinUIFocusState): Boolean {
         check(!isDisposed) { "WinUISkiaLayer is disposed" }
-        return focusState.toFocusState()?.let(panel::focus) ?: false
+        return focusState.toFocusState()?.let(keyboardTarget::focus) ?: false
     }
 
     override fun startFrameScheduler(): WinUIFrameScheduler {

@@ -1,9 +1,6 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.xaml.FrameworkElement
-import microsoft.ui.xaml.automation.peers.AutomationPeer
 import microsoft.ui.xaml.controls.Grid
-import microsoft.ui.xaml.controls.SwapChainPanel
 import windows.foundation.Rect
 import windows.foundation.Size
 
@@ -16,8 +13,7 @@ internal interface WinUISkiaHost {
 }
 
 class WinUISkiaHostPanel : Grid(), WinUISkiaHost {
-    override val component: FrameworkElement
-        get() = this
+    override val component: FrameworkElement by lazy { wrapForFocus(this) }
 
     override val renderPanel: SwapChainPanel = SwapChainPanel()
 
@@ -31,7 +27,7 @@ class WinUISkiaHostPanel : Grid(), WinUISkiaHost {
 
     init {
         renderPanel.opacity = 0.999999
-        children?.add(renderPanel)
+        children.add(renderPanel)
     }
 
     override fun bindLayer(layer: WinUISkiaLayer) {
@@ -41,7 +37,7 @@ class WinUISkiaHostPanel : Grid(), WinUISkiaHost {
         this.layer = layer
     }
 
-    override fun onCreateAutomationPeer(): AutomationPeer {
+    override fun onCreateAutomationPeer(): AutomationPeer? {
         automationPeerCreatedCount += 1
         return layer?.accessibilityPeer() ?: super.onCreateAutomationPeer()
     }

@@ -999,10 +999,10 @@ extern "C" {
             return false;
         }
 #endif
-        device->fenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+        device->fenceEvent = CreateEventExW(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE);
 #ifdef SKIKO_WINUI_MINGW
         if (device->fenceEvent == NULL) {
-            setLastWindowsErrorMessage(__FUNCTION__, "CreateEvent", GetLastError());
+            setLastWindowsErrorMessage(__FUNCTION__, "CreateEventExW", GetLastError());
         }
 #endif
         return device->fenceEvent != NULL;

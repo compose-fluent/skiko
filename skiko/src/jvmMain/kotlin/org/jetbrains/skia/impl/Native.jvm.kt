@@ -57,6 +57,7 @@ actual typealias NativePointer = Long
 @InternalSkikoApi
 actual typealias InteropPointer = java.lang.Object
 
+@PublishedApi
 internal object theScope: InteropScope()
 
 @InternalSkikoApi

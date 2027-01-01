@@ -24,13 +24,21 @@
 
 SKIKO_EXPORT KNativePointer org_jetbrains_skia_DirectContext__1nMakeGL
   () {
+#ifdef SKIKO_UWP
+    return nullptr; // AppContainer does not provide desktop WGL.
+#else
     return static_cast<KNativePointer>(GrDirectContexts::MakeGL().release());
+#endif
 }
 
 SKIKO_EXPORT KNativePointer org_jetbrains_skia_DirectContext__1nMakeGLWithInterface
   (KNativePointer ptr) {
+#ifdef SKIKO_UWP
+    return nullptr;
+#else
     sk_sp<GrGLInterface> iface = sk_ref_sp(reinterpret_cast<GrGLInterface*>(ptr));
     return static_cast<KNativePointer>(GrDirectContexts::MakeGL(iface).release());
+#endif
 }
 
 SKIKO_EXPORT KNativePointer org_jetbrains_skia_DirectContext__1nMakeMetal

@@ -8,6 +8,25 @@ import kotlin.test.assertTrue
 
 class WinUIMingwNativeBridgeSmokeTest {
     @Test
+    fun bindsTheSelectedXamlPanelInterface() {
+        when (SwapChainPanel::class.qualifiedName) {
+            "microsoft.ui.xaml.controls.SwapChainPanel" ->
+                assertEquals("63AAD0B8-7C24-40FF-85A8-640D944CC325", swapChainPanelNativeId)
+            "windows.ui.xaml.controls.SwapChainPanel" -> {
+                assertEquals("F92F19D2-3ADE-45A6-A20C-F6F1EA90554B", swapChainPanelNativeId)
+                val binding = createWinUIIndirectPointerInputBinding(0L, { null })
+                try {
+                    assertTrue(!binding.isActive)
+                    assertEquals(WinUIIndirectPointerInputUnavailableReason.API_NOT_PRESENT, binding.unavailableReason)
+                } finally {
+                    binding.close()
+                }
+            }
+            else -> error("Unexpected XAML panel projection")
+        }
+    }
+
+    @Test
     fun choosesDirect3DAdapterThroughNativeBridge() {
         val bridge = winuiDirect3DRenderBridge()
         val adapter = bridge.chooseAdapter(adapterPriority = 0)

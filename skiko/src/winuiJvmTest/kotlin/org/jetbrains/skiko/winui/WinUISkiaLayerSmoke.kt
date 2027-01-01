@@ -6,7 +6,6 @@ import io.github.composefluent.winrt.runtime.WinAppPackageIdentity
 import io.github.composefluent.winrt.runtime.WindowsAppSdkBootstrap
 import io.github.composefluent.winrt.runtime.WindowsAppSdkDeploymentMode
 import io.github.composefluent.winrt.runtime.asWinRT
-import microsoft.ui.dispatching.DispatcherQueue
 import microsoft.ui.dispatching.DispatcherQueueTimer
 import microsoft.ui.xaml.Application
 import microsoft.ui.xaml.FrameworkElement
@@ -62,6 +61,7 @@ object WinUISkiaLayerSmoke {
         }
     }
 
+    @OptIn(io.github.composefluent.winrt.runtime.InternalWinRTApi::class)
     private fun start(options: SmokeOptions = SmokeOptions()) {
         println("skiko-winui-smoke: application host begin ${options.windowsAppSdkDeployment}")
         // The application host owns the Windows App SDK deployment and the UI apartment.
@@ -261,7 +261,7 @@ private class SmokeSession(
         skiaLayer: WinUISkiaLayerSurface,
     ) {
         println("skiko-winui-smoke: render callback")
-        val timer = DispatcherQueue.getForCurrentThread().createTimer()
+        val timer = checkNotNull(currentXamlDispatcherQueue().createTimer())
         focusTimer = timer
         timer.interval = 16.milliseconds
         timer.isRepeating = true
@@ -384,7 +384,7 @@ private class SmokeSession(
     private fun scheduleDispatcherFocusVerification(skiaLayer: WinUISkiaLayerSurface) {
         val focusHandler = CountingInputHandler()
         skiaLayer.inputHandler = focusHandler
-        val timer = DispatcherQueue.getForCurrentThread().createTimer()
+        val timer = checkNotNull(currentXamlDispatcherQueue().createTimer())
         focusTimer = timer
         timer.interval = 16.milliseconds
         timer.isRepeating = true
@@ -749,7 +749,7 @@ private class SmokeSession(
             "Expected automation peer root to be both content and control element."
         }
         println("skiko-winui-smoke: automation peer getChildren")
-        val children = rootPeer.getChildren()
+        val children = checkNotNull(rootPeer.getChildren()).map { checkNotNull(it) }
         check(children.map { it.getName() }.containsAll(listOf("Smoke button", "Smoke text", "Smoke extra"))) {
             "Expected automation peer children to mirror the accessibility tree, got ${children.map { it.getName() }}."
         }
@@ -764,7 +764,7 @@ private class SmokeSession(
             "Expected next sibling peer to be Smoke text."
         }
         WinUISkiaAutomationPeer.resetDiagnostics()
-        val hitPeer = rootPeer.getPeerFromPoint(Point(24f, 24f))
+        val hitPeer = checkNotNull(rootPeer.getPeerFromPoint(Point(24f, 24f)))
         val hitPeerName = hitPeer.getName()
         val hitPoint = WinUISkiaAutomationPeer.lastPeerFromPoint
         println(
@@ -797,7 +797,7 @@ private class SmokeSession(
             check(nextSibling.getPattern(PatternInterface.Text) === textPattern) {
                 "Repeated Text queries must preserve the authored pattern provider."
             }
-            val repeatedChildren = rootPeer.getChildren()
+            val repeatedChildren = checkNotNull(rootPeer.getChildren()).map { checkNotNull(it) }
             check(repeatedChildren.size == children.size && children.indices.all { index ->
                 samePeer(repeatedChildren[index], children[index])
             }) {

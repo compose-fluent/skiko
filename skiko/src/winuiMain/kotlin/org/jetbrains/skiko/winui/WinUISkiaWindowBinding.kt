@@ -1,8 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.xaml.FrameworkElement
-import microsoft.ui.xaml.UIElement
-import microsoft.ui.xaml.Window
 import windows.foundation.EventRegistrationToken
 
 class WinUISkiaWindowBinding internal constructor(

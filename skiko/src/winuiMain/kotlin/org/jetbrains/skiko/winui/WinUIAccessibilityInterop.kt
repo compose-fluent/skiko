@@ -1,11 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.xaml.automation.AutomationProperties
-import microsoft.ui.xaml.automation.peers.AccessibilityView
-import microsoft.ui.xaml.automation.peers.AutomationControlType
-import microsoft.ui.xaml.automation.peers.AutomationLiveSetting
-import microsoft.ui.xaml.UIElement
-
 internal class WinUIAccessibilityInterop(
     private val element: UIElement,
 ) : AutoCloseable {

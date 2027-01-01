@@ -1,6 +1,5 @@
 package org.jetbrains.skiko.winui
 
-import microsoft.ui.dispatching.DispatcherQueue
 import org.jetbrains.skia.DirectContext
 import kotlin.time.Duration.Companion.seconds
 
@@ -75,7 +74,7 @@ internal class WinUISharedDirect3D private constructor(
         }
         hasFramesSinceCleanup = true
         val timer = cleanupTimer ?: WinUIDispatcherTimer(
-            dispatcherQueue = DispatcherQueue.getForCurrentThread(),
+            dispatcherQueue = currentXamlDispatcherQueue(),
             interval = ResourceIdleTime,
             repeating = true,
             onTick = ::cleanUp,
