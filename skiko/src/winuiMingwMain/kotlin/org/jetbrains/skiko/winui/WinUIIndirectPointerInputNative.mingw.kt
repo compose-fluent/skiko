@@ -142,7 +142,7 @@ private fun onNativeIndirectPointerCancel(context: COpaquePointer?) {
 
 @OptIn(ExperimentalForeignApi::class)
 private fun CPointer<SkikoWinUIIndirectPointerEventView>.toKotlinEvent():
-    WinUIIndirectPointerEvent = pointed.readValue().useContents {
+    WinUIIndirectPointerEvent = pointed.run {
     val changePointer = changes
     val changeCount = change_count.toInt()
     require(changeCount == 0 || changePointer != null) {
@@ -173,7 +173,7 @@ private fun CPointer<SkikoWinUIIndirectPointerEventView>.toKotlinEvent():
 @OptIn(ExperimentalForeignApi::class)
 private fun CPointer<SkikoWinUIIndirectPointerChangeView>.readChange(
     index: Int,
-): WinUIIndirectPointerChange = this[index].readValue().useContents {
+): WinUIIndirectPointerChange = this[index].run {
     WinUIIndirectPointerChange(
         pointerId = pointer_id.toLong(),
         timestampMillis = timestamp_millis,

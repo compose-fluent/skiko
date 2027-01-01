@@ -2,7 +2,9 @@
 
 #include <jni.h>
 #include <new>
-#include <vector>
+#include <array>
+
+using skiko::winui::indirect::MaxPointersPerFrame;
 
 namespace {
     constexpr const char* EventMethodName = "onNativeEvent";
@@ -102,6 +104,7 @@ namespace {
     ) {
         auto* context = static_cast<CallbackContext*>(raw_context);
         if (context == nullptr || event == nullptr ||
+            event->change_count > MaxPointersPerFrame ||
             (event->change_count > 0 && event->changes == nullptr)) {
             return SKIKO_WINUI_INDIRECT_POINTER_CALLBACK_FAILED;
         }
@@ -146,16 +149,16 @@ namespace {
             return SKIKO_WINUI_INDIRECT_POINTER_CALLBACK_FAILED;
         }
 
-        std::vector<jlong> pointer_id_values(count);
-        std::vector<jlong> timestamp_values(count);
-        std::vector<jfloat> x_values(count);
-        std::vector<jfloat> y_values(count);
-        std::vector<jboolean> pressed_values(count);
-        std::vector<jfloat> pressure_values(count);
-        std::vector<jlong> previous_timestamp_values(count);
-        std::vector<jfloat> previous_x_values(count);
-        std::vector<jfloat> previous_y_values(count);
-        std::vector<jboolean> previous_pressed_values(count);
+        std::array<jlong, MaxPointersPerFrame> pointer_id_values;
+        std::array<jlong, MaxPointersPerFrame> timestamp_values;
+        std::array<jfloat, MaxPointersPerFrame> x_values;
+        std::array<jfloat, MaxPointersPerFrame> y_values;
+        std::array<jboolean, MaxPointersPerFrame> pressed_values;
+        std::array<jfloat, MaxPointersPerFrame> pressure_values;
+        std::array<jlong, MaxPointersPerFrame> previous_timestamp_values;
+        std::array<jfloat, MaxPointersPerFrame> previous_x_values;
+        std::array<jfloat, MaxPointersPerFrame> previous_y_values;
+        std::array<jboolean, MaxPointersPerFrame> previous_pressed_values;
         for (jsize index = 0; index < count; ++index) {
             const SkikoWinUIIndirectPointerChangeView& change = event->changes[index];
             pointer_id_values[index] = static_cast<jlong>(change.pointer_id);

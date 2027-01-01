@@ -19,12 +19,22 @@ internal class WinUIAccessibilityInterop(
     val currentDiagnostics: WinUIAccessibilityDiagnostics
         get() = diagnostics
 
-    fun automationModel(actionHandler: (WinUIAccessibilityActionRequest) -> Boolean): WinUIAccessibilityAutomationModel =
-        WinUIAccessibilityAutomationModel(
+    private var appliedInfo: WinUIAccessibilityInfo? = null
+    private var cachedModel: WinUIAccessibilityAutomationModel? = null
+
+    private var cachedHandler: ((WinUIAccessibilityActionRequest) -> Boolean)? = null
+
+    fun automationModel(actionHandler: (WinUIAccessibilityActionRequest) -> Boolean): WinUIAccessibilityAutomationModel {
+        if (cachedHandler === actionHandler) cachedModel?.let { return it }
+        return WinUIAccessibilityAutomationModel(
             tree = currentTree,
             changeSource = ::consumeChanges,
             actionHandler = actionHandler,
-        )
+        ).also {
+            cachedHandler = actionHandler
+            cachedModel = it
+        }
+    }
 
     fun update(info: WinUIAccessibilityInfo) {
         baseInfo = info
@@ -47,7 +57,8 @@ internal class WinUIAccessibilityInterop(
     ) {
         currentSnapshot = snapshot
         currentTree = snapshot?.let(WinUIAccessibilityTree::build)
-        updateDiagnostics()
+        // A snapshot may change even when the diff emits no UIA events.
+        cachedModel = null
         updateAutomationProperties(currentTree?.root?.info ?: baseInfo)
         for (change in changes) {
             changeVersion += 1
@@ -98,6 +109,8 @@ internal class WinUIAccessibilityInterop(
         changeHistory.clear()
         currentSnapshot = null
         currentTree = null
+        cachedModel = null
+        cachedHandler = null
         diagnostics = WinUIAccessibilityDiagnostics()
     }
 
@@ -119,6 +132,7 @@ internal class WinUIAccessibilityInterop(
     }
 
     private fun updateAutomationProperties(info: WinUIAccessibilityInfo) {
+        if (appliedInfo == info) return
         AutomationProperties.setName(element, info.name)
         AutomationProperties.setAutomationId(element, info.automationId)
         AutomationProperties.setHelpText(element, info.helpText)
@@ -127,6 +141,7 @@ internal class WinUIAccessibilityInterop(
         AutomationProperties.setAccessibilityView(element, info.view.toWinRTAccessibilityView())
         AutomationProperties.setLiveSetting(element, info.liveSetting.toWinRTLiveSetting())
         setXamlControlType(element, info.role.toWinRTControlType())
+        appliedInfo = info
     }
 }
 

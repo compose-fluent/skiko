@@ -15,6 +15,11 @@ internal class WinUIRenderDispatcher(
     private val renderNow: (throttledToVsync: Boolean) -> Unit,
 ) : AutoCloseable {
     private val lock = WinUILock()
+    private val immediateHandler = DispatcherQueueHandler {
+        winuiSynchronized(lock) { isImmediateRenderEnqueued = false }
+        renderPending()
+    }
+
     private var pendingRender = false
     private var pendingRenderThrottledToVsync = true
     private var isImmediateRenderEnqueued = false
@@ -50,10 +55,7 @@ internal class WinUIRenderDispatcher(
     }
 
     private fun enqueueImmediateRender() {
-        val enqueued = dispatcherQueue.tryEnqueue(DispatcherQueueHandler {
-            winuiSynchronized(lock) { isImmediateRenderEnqueued = false }
-            renderPending()
-        })
+        val enqueued = dispatcherQueue.tryEnqueue(immediateHandler)
         if (!enqueued) {
             winuiSynchronized(lock) { isImmediateRenderEnqueued = false }
         }

@@ -21,6 +21,8 @@ internal class WinUIDirect3DRenderer(
     private var surfaces = arrayOfNulls<Surface>(bufferCount)
     private var renderTargets = arrayOfNulls<BackendRenderTarget>(bufferCount)
     private var isSwapChainInitialized = false
+    private var swapChainScaleX = Float.NaN
+    private var swapChainScaleY = Float.NaN
     private var lastWidth = 0
     private var lastHeight = 0
     private var isDisposed = false
@@ -54,7 +56,6 @@ internal class WinUIDirect3DRenderer(
             if (width != lastWidth || height != lastHeight) {
                 disposeSurfaces()
                 finishGpuWork()
-                bridge.releaseBufferResources(device)
                 bridge.resizeBuffers(device, width, height)
                 createSurfaces(width, height)
                 swapChainResized = true
@@ -63,11 +64,11 @@ internal class WinUIDirect3DRenderer(
             initializeSwapChain(width, height)
             swapChainCreated = true
         }
-        bridge.setSwapChainTransform(
-            device = device,
-            contentScaleX = contentScaleX,
-            contentScaleY = contentScaleY,
-        )
+        if (swapChainCreated || swapChainScaleX != contentScaleX || swapChainScaleY != contentScaleY) {
+            bridge.setSwapChainTransform(device, contentScaleX, contentScaleY)
+            swapChainScaleX = contentScaleX
+            swapChainScaleY = contentScaleY
+        }
         lastWidth = width
         lastHeight = height
         val nanoTime = renderClockStart.elapsedNow().inWholeNanoseconds
@@ -79,7 +80,7 @@ internal class WinUIDirect3DRenderer(
             nanoTime = nanoTime,
         ) {
             frameStats?.beginFrame()
-            bufferIndex = drawAndPresent(nanoTime, throttledToVsync)
+            bufferIndex = drawAndPresent(nanoTime)
             frameStats?.endFrame(width, height)
         }
         shared?.afterFrame()
@@ -183,10 +184,11 @@ internal class WinUIDirect3DRenderer(
         }
     }
 
-    private fun drawAndPresent(nanoTime: Long, throttledToVsync: Boolean): Int {
+    private fun drawAndPresent(nanoTime: Long): Int {
         val context = context ?: return -1
         val bufferIndex = bridge.getBufferIndex(device)
         frameStats?.mark(WinUIFrameStats.Phase.Wait)
+        if (bufferIndex !in surfaces.indices) throw WinUIRenderException("Failed to acquire D3D12 back buffer")
         val surface = surfaces[bufferIndex] ?: return -1
         val canvas = surface.canvas
         canvas.clear(0x00000000)
@@ -197,7 +199,9 @@ internal class WinUIDirect3DRenderer(
         // (getBufferIndex waits for it), so the CPU runs at most a swap chain ahead.
         context.flushAndSubmit(surface, syncCpu = false)
         frameStats?.mark(WinUIFrameStats.Phase.Submit)
-        bridge.present(device, throttledToVsync)
+        // The dispatcher already paces throttled frames with CompositionTarget.Rendering.
+        // Immediate frames (including resize) must not wait for a refresh either.
+        bridge.present(device, false)
         frameStats?.mark(WinUIFrameStats.Phase.Present)
         return bufferIndex
     }

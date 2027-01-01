@@ -30,10 +30,16 @@ internal class WinUISkiaLayerPlatformInterop(
     val direct3DInterop: WinUIDirect3DInterop?
         get() = renderer.direct3DInterop
 
+    // Keep the original JVM descriptor for callers without a frame scale snapshot.
+    fun render(width: Int, height: Int, contentScale: Float, throttledToVsync: Boolean): WinUIPlatformRenderResult =
+        render(width, height, contentScale, panel.compositionScaleX, panel.compositionScaleY, throttledToVsync)
+
     fun render(
         width: Int,
         height: Int,
         contentScale: Float,
+        contentScaleX: Float,
+        contentScaleY: Float,
         throttledToVsync: Boolean,
     ): WinUIPlatformRenderResult {
         check(!isDisposed) { "WinUISkiaLayer is disposed" }
@@ -41,8 +47,8 @@ internal class WinUISkiaLayerPlatformInterop(
             width = width,
             height = height,
             contentScale = contentScale,
-            contentScaleX = panel.compositionScaleX,
-            contentScaleY = panel.compositionScaleY,
+            contentScaleX = contentScaleX,
+            contentScaleY = contentScaleY,
             throttledToVsync = throttledToVsync,
         )
     }

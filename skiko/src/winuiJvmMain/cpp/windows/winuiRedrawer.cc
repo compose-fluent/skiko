@@ -33,23 +33,27 @@
 #ifdef SKIKO_WINUI_MINGW
 extern "C" const char* uloc_getDefault_skiko() {
     static char localeName[LOCALE_NAME_MAX_LENGTH * 4] = "en-US";
-    wchar_t wideLocaleName[LOCALE_NAME_MAX_LENGTH] = {};
-    int wideLength = GetUserDefaultLocaleName(wideLocaleName, LOCALE_NAME_MAX_LENGTH);
-    if (wideLength > 0) {
-        int utf8Length = WideCharToMultiByte(
-            CP_UTF8,
-            0,
-            wideLocaleName,
-            -1,
-            localeName,
-            sizeof(localeName),
-            nullptr,
-            nullptr
-        );
-        if (utf8Length <= 0) {
-            strcpy(localeName, "en-US");
+    static const bool initialized = [] {
+        wchar_t wideLocaleName[LOCALE_NAME_MAX_LENGTH] = {};
+        int wideLength = GetUserDefaultLocaleName(wideLocaleName, LOCALE_NAME_MAX_LENGTH);
+        if (wideLength > 0) {
+            int utf8Length = WideCharToMultiByte(
+                CP_UTF8,
+                0,
+                wideLocaleName,
+                -1,
+                localeName,
+                sizeof(localeName),
+                nullptr,
+                nullptr
+            );
+            if (utf8Length <= 0) {
+                strcpy(localeName, "en-US");
+            }
         }
-    }
+        return true;
+    }();
+    (void)initialized;
     return localeName;
 }
 
@@ -387,11 +391,19 @@ namespace {
         Microsoft::WRL::ComPtr<IDXGISwapChain3> swapChain;
         Microsoft::WRL::ComPtr<ID3D12Resource> buffers[WinUIBuffersCount];
         Microsoft::WRL::ComPtr<ID3D12Fence> fence;
-        uint64_t fenceValues[WinUIBuffersCount];
+        uint64_t fenceValues[WinUIBuffersCount]{};
+        uint64_t nextFenceValue = 0;
         HANDLE fenceEvent = NULL;
         unsigned int bufferIndex = 0;
 
+        bool waitForFence(uint64_t value) {
+            if (!value || fence->GetCompletedValue() >= value) return true;
+            return SUCCEEDED(fence->SetEventOnCompletion(value, fenceEvent)) &&
+                WaitForSingleObjectEx(fenceEvent, INFINITE, FALSE) == WAIT_OBJECT_0;
+        }
+
         ~WinUIDirectXDevice() {
+            waitForFence(nextFenceValue);
             if (fenceEvent != NULL) {
                 CloseHandle(fenceEvent);
             }
@@ -983,9 +995,6 @@ extern "C" {
     bool skiko_winui_initFence(void *devicePtr) {
         clearLastError();
         WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
-        for (int i = 0; i < WinUIBuffersCount; i++) {
-            device->fenceValues[i] = 10000;
-        }
 #ifdef SKIKO_WINUI_MINGW
         ID3D12Fence *fenceRaw = nullptr;
         HRESULT fenceResult = createFenceRaw(device->device.Get(), device->fenceValues[0], D3D12_FENCE_FLAG_NONE, &fenceRaw);
@@ -1040,20 +1049,15 @@ extern "C" {
 
     int32_t skiko_winui_getBufferIndex(void *devicePtr) {
         WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
-        const UINT64 fenceValue = device->fenceValues[device->bufferIndex];
         device->bufferIndex = device->swapChain->GetCurrentBackBufferIndex();
-        if (device->fence->GetCompletedValue() < fenceValue) {
-            device->fence->SetEventOnCompletion(fenceValue, device->fenceEvent);
-            WaitForSingleObjectEx(device->fenceEvent, INFINITE, FALSE);
-        }
-        device->fenceValues[device->bufferIndex] = fenceValue + 1;
+        if (!device->waitForFence(device->fenceValues[device->bufferIndex])) return -1;
         return static_cast<int32_t>(device->bufferIndex);
     }
 
     bool skiko_winui_present(void *devicePtr, bool isVsyncEnabled) {
         clearLastError();
         WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
-        const UINT64 fenceValue = device->fenceValues[device->bufferIndex];
+        const UINT64 fenceValue = device->nextFenceValue + 1;
         HRESULT presentResult = device->swapChain->Present(static_cast<int>(isVsyncEnabled), 0);
         if (FAILED(presentResult)) {
 #ifdef SKIKO_WINUI_MINGW
@@ -1067,18 +1071,18 @@ extern "C" {
             setLastErrorMessage(__FUNCTION__, "ID3D12CommandQueue::Signal", signalResult);
         }
 #endif
-        return SUCCEEDED(signalResult);
+        // Never publish an unsignaled value: teardown would wait forever.
+        if (FAILED(signalResult)) return false;
+        device->nextFenceValue = fenceValue;
+        device->fenceValues[device->bufferIndex] = fenceValue;
+        return true;
     }
 
     bool skiko_winui_resizeBuffers(void *devicePtr, int32_t width, int32_t height) {
         clearLastError();
         WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
-        for (int i = 0; i < WinUIBuffersCount; i++) {
-            if (device->fence->GetCompletedValue() < device->fenceValues[i]) {
-                device->fence->SetEventOnCompletion(device->fenceValues[i], device->fenceEvent);
-                WaitForSingleObjectEx(device->fenceEvent, INFINITE, FALSE);
-            }
-        }
+        // Normally already complete after Skia's synchronous submit releases its references.
+        if (!device->waitForFence(device->nextFenceValue)) return false;
         for (int i = 0; i < WinUIBuffersCount; i++) {
             device->buffers[i].Reset();
         }

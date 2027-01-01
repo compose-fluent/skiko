@@ -37,8 +37,10 @@ internal typealias CompositionTarget = microsoft.ui.xaml.media.CompositionTarget
 internal const val swapChainPanelNativeId = "63AAD0B8-7C24-40FF-85A8-640D944CC325"
 
 internal fun PointerPoint.winuiDeviceType(): WinUIPointerDeviceType =
-    if (pointerDeviceType == PointerDeviceType.Touchpad) WinUIPointerDeviceType.TOUCHPAD
-    else pointerDeviceType.toWinUIDeviceType()
+    when (val type = pointerDeviceType) {
+        PointerDeviceType.Touchpad -> WinUIPointerDeviceType.TOUCHPAD
+        else -> type.toWinUIDeviceType()
+    }
 
 internal fun wrapForFocus(grid: Grid): FrameworkElement = grid
 

@@ -33,6 +33,9 @@ class WinUISkiaLayer(
     internal val keyboardTarget = hostPanel.keyboardTarget()
     private val inputInterop = createWinUIInputInterop(this, panel)
     private val accessibilityInterop = WinUIAccessibilityInterop(hostPanel.component)
+    private val accessibilityActionHandler: (WinUIAccessibilityActionRequest) -> Boolean = { request ->
+        accessibilityProvider?.performAction(request) == true
+    }
     private var rootAccessibilityPeer: WinUISkiaAutomationPeer? = null
     private val accessibilityPeers = mutableMapOf<Long, WinUISkiaAutomationPeer>()
     private val renderDispatcher = WinUIRenderDispatcher(
@@ -79,7 +82,8 @@ class WinUISkiaLayer(
             invalidateRender()
         })
         compositionScaleChangedToken = panel.compositionScaleChanged.add { _, _ ->
-            invalidateRender()
+            // A single axis can change without changing max(scaleX, scaleY).
+            invalidateRender(scaleChanged = true)
         }
         loadedToken = hostPanel.component.loaded.add(RoutedEventHandler { _, _ ->
             onLoaded()
@@ -103,7 +107,7 @@ class WinUISkiaLayer(
         }
 
     override val contentScale: Float
-        get() = maxOf(panel.compositionScaleX, panel.compositionScaleY)
+        get() = drawScope?.contentScale ?: maxOf(panel.compositionScaleX, panel.compositionScaleY)
 
     override val pixelGeometry: PixelGeometry
         get() = PixelGeometry.UNKNOWN
@@ -284,9 +288,7 @@ class WinUISkiaLayer(
         accessibilityInterop.consumeChanges(afterVersion)
 
     internal val accessibilityAutomationModel: WinUIAccessibilityAutomationModel
-        get() = accessibilityInterop.automationModel { request ->
-            accessibilityProvider?.performAction(request) == true
-        }
+        get() = accessibilityInterop.automationModel(accessibilityActionHandler)
 
     internal val automationPeerCreateCount: Int
         get() = hostPanel.automationPeerCreateCount
@@ -330,28 +332,18 @@ class WinUISkiaLayer(
     val direct3DInterop: WinUIDirect3DInterop?
         get() = if (isDisposed) null else platformInterop.direct3DInterop
 
-    private fun invalidateRender() {
+    private fun invalidateRender(scaleChanged: Boolean = false) {
         if (!isReadyForRender) {
             renderRequestedWhileUnloaded = true
             return
         }
-        if (renderRequestedWhileUnloaded && currentRenderState() != null) {
-            renderRequestedWhileUnloaded = false
-            renderDispatcher.scheduleRender(throttledToVsync = false)
-            return
-        }
-        if (!isDisposed && shouldInvalidateRender()) {
-            renderDispatcher.scheduleRender(throttledToVsync = false)
-        }
-    }
-
-    private fun shouldInvalidateRender(): Boolean {
-        val state = currentRenderState() ?: return false
-        if (state == lastRenderedState || state == lastInvalidatedState) {
-            return false
-        }
+        // Keep resize immediate, but let the queued frame sample the final dimensions of a burst.
+        if (lastInvalidatedState != null) return
+        val state = currentRenderState() ?: return
+        if (!scaleChanged && !renderRequestedWhileUnloaded && state == lastRenderedState) return
+        renderRequestedWhileUnloaded = false
         lastInvalidatedState = state
-        return true
+        renderDispatcher.scheduleRender(throttledToVsync = false)
     }
 
     @Deprecated(
@@ -439,7 +431,14 @@ class WinUISkiaLayer(
     }
 
     private fun renderNow(throttledToVsync: Boolean) {
-        val state = currentRenderState()
+        lastInvalidatedState = null
+        if (!isReadyForRender) {
+            renderRequestedWhileUnloaded = true
+            return
+        }
+        val scaleX = panel.compositionScaleX
+        val scaleY = panel.compositionScaleY
+        val state = currentRenderState(maxOf(scaleX, scaleY))
         if (state == null) {
             renderRequestedWhileUnloaded = true
             return
@@ -449,6 +448,8 @@ class WinUISkiaLayer(
                 width = state.scaledWidth,
                 height = state.scaledHeight,
                 contentScale = state.contentScale,
+                contentScaleX = scaleX,
+                contentScaleY = scaleY,
                 throttledToVsync = throttledToVsync,
             )
         } catch (throwable: Throwable) {
@@ -463,16 +464,9 @@ class WinUISkiaLayer(
         lastRenderedState = state
         lastRenderFailure = null
         renderVersion += 1
-        if (lastInvalidatedState == state) {
-            lastInvalidatedState = null
-        }
     }
 
-    private fun currentRenderState(): WinUILayerRenderState? {
-        if (!isReadyForRender) {
-            return null
-        }
-        val scale = contentScale
+    private fun currentRenderState(scale: Float = contentScale): WinUILayerRenderState? {
         val logicalWidth = logicalRenderWidth()
         val logicalHeight = logicalRenderHeight()
         val scaledWidth = (logicalWidth * scale).roundToInt()

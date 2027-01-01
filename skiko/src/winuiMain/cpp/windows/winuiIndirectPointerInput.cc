@@ -30,7 +30,6 @@ namespace {
         static_cast<POINTER_INPUT_TYPE>(5);
 
     constexpr uint32_t MaxHistoryEntries = 256;
-    constexpr uint32_t MaxPointersPerFrame = 32;
     constexpr size_t MaxRememberedFrames = 512;
 
     uint64_t device_id(HANDLE device) {
@@ -68,13 +67,8 @@ namespace {
         return static_cast<float>(pressure) / 1024.0f;
     }
 
-    template <typename T, typename Predicate>
-    auto find_if(std::vector<T>& values, Predicate predicate) {
-        return std::find_if(values.begin(), values.end(), predicate);
-    }
-
-    template <typename T, typename Predicate>
-    auto find_if(const std::vector<T>& values, Predicate predicate) {
+    template <typename Container, typename Predicate>
+    auto find_if(Container& values, Predicate predicate) {
         return std::find_if(values.begin(), values.end(), predicate);
     }
 }
@@ -194,7 +188,8 @@ ProcessResult HistoryProcessor::process(
 
         bool has_press = false;
         bool has_release = false;
-        std::vector<PointerState> next_states = pointer_states_;
+        auto& next_states = scratch_states_;
+        next_states = pointer_states_;
         for (uint32_t pointer_index = 0; pointer_index < pointer_count; ++pointer_index) {
             const POINTER_TOUCH_INFO& touch_info = row[pointer_index];
             const POINTER_INFO& pointer = touch_info.pointerInfo;
@@ -265,13 +260,13 @@ ProcessResult HistoryProcessor::process(
         event.type = has_press
             ? EventType::Press
             : (has_release ? EventType::Release : EventType::Move);
-        pointer_states_ = std::move(next_states);
+        pointer_states_.swap(next_states);
         has_active_device_ = !pointer_states_.empty();
         active_device_id_ = has_active_device_ ? row_device_id : 0;
 
         seen_frames_.push_back(frame_key);
         if (seen_frames_.size() > MaxRememberedFrames) {
-            seen_frames_.erase(seen_frames_.begin());
+            seen_frames_.pop_front();
         }
         result.events.push_back(std::move(event));
     }
@@ -451,7 +446,10 @@ private:
     bool registered_in_process_ = false;
     bool closed_ = false;
     uint32_t callback_depth_ = 0;
-    std::vector<FrameDecision> frame_decisions_;
+    // A binding normally sees one touchpad. Replace the entry on device switches.
+    HANDLE cached_device_ = nullptr;
+    RECT cached_rect_{};
+    std::deque<FrameDecision> frame_decisions_;
 
     bool is_owner_thread() const;
     UINT_PTR subclass_id() const;
@@ -576,6 +574,7 @@ LRESULT Binding::dispatch(UINT message, WPARAM w_param, LPARAM l_param) {
     if (closed_) {
         return forward(message, w_param, l_param);
     }
+    if (message == WM_DEVICECHANGE || message == WM_DISPLAYCHANGE) cached_device_ = nullptr;
     if (message == WM_NCDESTROY) {
         clear_stream(true);
         const LRESULT result = forward(message, w_param, l_param);
@@ -694,12 +693,18 @@ bool Binding::load_history(uint32_t pointer_id, HistoryPayload* payload) {
                 static_cast<size_t>(fetched_entries) * fetched_pointers
             );
             if (!payload->values.empty()) {
-                RECT display_rect = {};
-                payload->has_device_rect = api_.get_pointer_device_rects(
-                    payload->values[0].pointerInfo.sourceDevice,
-                    &payload->device_rect,
-                    &display_rect
-                ) == TRUE;
+                const HANDLE device = payload->values[0].pointerInfo.sourceDevice;
+                if (device && device == cached_device_) {
+                    payload->device_rect = cached_rect_;
+                    payload->has_device_rect = true;
+                } else {
+                    RECT display_rect{};
+                    payload->has_device_rect = api_.get_pointer_device_rects(
+                        device, &payload->device_rect, &display_rect
+                    ) == TRUE;
+                    cached_device_ = payload->has_device_rect ? device : nullptr;
+                    if (payload->has_device_rect) cached_rect_ = payload->device_rect;
+                }
             }
             return true;
         }
@@ -734,10 +739,10 @@ bool Binding::dispatch_history(const HistoryPayload& payload) {
     }
 
     for (const Event& event : process_result.events) {
-        std::vector<SkikoWinUIIndirectPointerChangeView> change_views;
-        change_views.reserve(event.changes.size());
+        SkikoWinUIIndirectPointerChangeView change_views[MaxPointersPerFrame];
+        uint32_t count = 0;
         for (const Change& change : event.changes) {
-            change_views.push_back(SkikoWinUIIndirectPointerChangeView{
+            change_views[count++] = {
                 change.pointer_id,
                 change.timestamp_millis,
                 change.x,
@@ -748,12 +753,12 @@ bool Binding::dispatch_history(const HistoryPayload& payload) {
                 change.previous_x,
                 change.previous_y,
                 change.previous_pressed,
-            });
+            };
         }
         const SkikoWinUIIndirectPointerEventView event_view{
             static_cast<int32_t>(event.type),
-            change_views.data(),
-            static_cast<uint32_t>(change_views.size()),
+            change_views,
+            count,
             event.primary_directional_motion_axis,
             event.device_id,
             event.device_rect.has_value() ? uint8_t{1} : uint8_t{0},
@@ -821,7 +826,7 @@ void Binding::cache_consumption(const Event& event, bool consumed) {
     if (decision == frame_decisions_.end()) {
         frame_decisions_.push_back(value);
         if (frame_decisions_.size() > MaxRememberedFrames) {
-            frame_decisions_.erase(frame_decisions_.begin());
+            frame_decisions_.pop_front();
         }
     } else {
         *decision = value;
@@ -838,6 +843,7 @@ void Binding::notify_cancel() {
 }
 
 void Binding::clear_stream(bool notify) {
+    cached_device_ = nullptr;
     const bool had_active_stream = processor_.cancel();
     frame_decisions_.clear();
     if (notify && had_active_stream && cancel_callback_ != nullptr) {
