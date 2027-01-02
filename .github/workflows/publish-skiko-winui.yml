@@ -165,7 +165,7 @@ jobs:
             sleep $((attempt * 30))
           done
 
-      - name: Build and verify skiko-winui publications
+      - name: Build and verify skiko-winui and skiko-skottie-winui publications
         working-directory: compose-fluent-skiko
         shell: bash
         env:
@@ -186,6 +186,8 @@ jobs:
               -Pskiko.version=${{ steps.release.outputs.version }} \
               :skiko:checkWinuiAwtFreeBoundary \
               :skiko:checkWinuiJvmApiClasspathBoundary \
+              :skiko:skiko-skottie:winuiJvmTest \
+              :skiko:skiko-skottie:winuiMingwTest \
               :skiko:publishSkikoWinuiToBuildRepo && exit 0
             if [ "$attempt" = "3" ]; then
               exit 1
@@ -193,7 +195,15 @@ jobs:
             sleep $((attempt * 30))
           done
 
-      - name: Publish skiko-winui snapshot
+      - name: Verify the shared Skottie bindings with the UWP bridge
+        working-directory: compose-fluent-skiko
+        shell: bash
+        run: |
+          gradle -p . --no-daemon --stacktrace --no-configuration-cache --max-workers=1 \
+            -Pskiko.winui.enabled=true -Pskiko.winui.uwp=true -Pskiko.winui.skipSamples=true \
+            :skiko:skiko-skottie:winuiMingwTest
+
+      - name: Publish skiko-winui and skiko-skottie-winui snapshot
         if: steps.release.outputs.channel == 'snapshot' && steps.release.outputs.publish == 'true'
         working-directory: compose-fluent-skiko
         shell: bash

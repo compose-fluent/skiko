@@ -57,6 +57,20 @@ Both `winui-jvm` and `winui-mingw` share this release identity. The Maven group 
 | `skiko-winui-runtime-windows-arm64` | ARM64 JVM Windows native runtime and JNI helper |
 | `skiko-winui-mingw` | `winui-mingw` / `mingwX64` KLIB |
 | `skiko-winui-mingw-runtime` | MinGW runtime assets |
+| `skiko-skottie-winui` | Optional multiplatform Skottie and SkSG bindings |
+| `skiko-skottie-winui-jvm` | JVM bindings for Windows x64 and ARM64 |
+| `skiko-skottie-winui-mingw` | Shared WinUI 3 and UWP mingwX64 bindings |
+
+Add `io.github.compose-fluent:skiko-skottie-winui:$version` alongside the matching
+core dependency. Applications select the core framework and runtime explicitly.
+The existing JVM Skiko DLLs and MinGW `skiko_winui_skia.dll` include the native
+entry points. Skottie classes stay in the extension jar. The BuildRepo, Maven
+Local and Maven Central aggregates publish the extension once during the WinUI 3
+pass. A separate `-Pskiko.winui.uwp=true` invocation skips it.
+
+Run `:skiko:skiko-skottie:winuiJvmTest` and `:skiko:skiko-skottie:winuiMingwTest`
+with `-Pskiko.winui.enabled=true`. Repeat the MinGW test with `-Pskiko.winui.uwp=true` to
+exercise the AppContainer bridge.
 
 For an ARM64 JVM, add `runtimeOnly("io.github.compose-fluent:skiko-winui-runtime-windows-arm64:$version")`
 alongside the matching JVM API. The existing x64 dependency can be excluded.
@@ -201,7 +215,7 @@ assemble the signed Central bundle. It rejects unsigned artifacts, a dirty
 checkout, or dependencies on the unpublished toolkit SNAPSHOT. The Gradle release
 publication tasks also require the pinned upstream commit to be present in HEAD.
 
-The bundle command selects only the configured version of the six publications
+The bundle command selects only the configured version of the nine publications
 from `skiko/build/repo`, checks their POM identity and signatures' presence, and
 calculates the required MD5/SHA-1 checksums. It excludes other versions and Maven
 repository metadata. Central Portal performs the signature and component

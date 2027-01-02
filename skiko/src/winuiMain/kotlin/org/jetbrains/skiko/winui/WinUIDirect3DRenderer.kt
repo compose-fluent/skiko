@@ -25,6 +25,8 @@ internal class WinUIDirect3DRenderer(
     var activeColorFormat: WinUISurfaceColorFormat? = null
         private set
 
+    fun getHdrDisplayInfo() = if (device == WinUINullPointer) null else bridge.getHdrDisplayInfo(device)
+
     fun isHdrOutputSupported() = device != WinUINullPointer && bridge.isHdrOutputSupported(device)
 
     private var lastWidth = 0

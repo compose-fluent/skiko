@@ -345,7 +345,7 @@ private class SmokeSession(
                             if (previous === current) return@tickHandler
                             check(skiaLayer.colorFormat == WinUISurfaceColorFormat.SCRGB_F16)
                             check(skiaLayer.activeColorFormat == beforeRemoval)
-                            skiaLayer.isHdrOutputSupported()
+                            println("skiko-winui-smoke: recovered output ${skiaLayer.hdrDisplayInfo()}")
                             check(!previous.isValid && previous.directContext.isClosed)
                             check(current.isValid && current.directContext !== previous.directContext)
                             println("skiko-winui-smoke: recovered removed D3D12 device")
@@ -403,8 +403,7 @@ private class SmokeSession(
                             skiaLayer.transparency = true
                             stage = 10
                         } else {
-                            val layer = skiaLayer as WinUISkiaLayer
-                            layer.colorFormat = if (layer.colorFormat == WinUISurfaceColorFormat.SCRGB_F16) {
+                            skiaLayer.colorFormat = if (skiaLayer.colorFormat == WinUISurfaceColorFormat.SCRGB_F16) {
                                 WinUISurfaceColorFormat.SRGB_8888
                             } else {
                                 WinUISurfaceColorFormat.SCRGB_F16
@@ -413,17 +412,16 @@ private class SmokeSession(
                         }
                     }
                     11 -> {
-                        val layer = skiaLayer as WinUISkiaLayer
-                        val diagnostics = layer.renderDiagnostics
+                        val diagnostics = skiaLayer.renderDiagnostics
                         if (diagnostics.renderVersion == pacedVersion) return@tickHandler
                         check(diagnostics.lastPlatformResult?.swapChainCreated == true)
-                        check(layer.activeColorFormat == layer.colorFormat)
-                        println("skiko-winui-smoke: active format ${layer.activeColorFormat}")
+                        check(skiaLayer.activeColorFormat == skiaLayer.colorFormat)
+                        println("skiko-winui-smoke: active format ${skiaLayer.activeColorFormat}")
                         pacedVersion = diagnostics.renderVersion
-                        if (layer.colorFormat == WinUISurfaceColorFormat.SCRGB_F16) {
-                            layer.colorFormat = WinUISurfaceColorFormat.SRGB_8888
+                        if (skiaLayer.colorFormat == WinUISurfaceColorFormat.SCRGB_F16) {
+                            skiaLayer.colorFormat = WinUISurfaceColorFormat.SRGB_8888
                         } else {
-                            layer.needRender(throttledToVsync = true)
+                            skiaLayer.needRender(throttledToVsync = true)
                             stage = 4
                         }
                     }

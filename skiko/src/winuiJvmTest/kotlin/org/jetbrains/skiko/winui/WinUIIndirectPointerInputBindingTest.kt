@@ -215,6 +215,7 @@ class WinUIIndirectPointerInputBindingTest {
     ) { _, method, _ ->
         when (method.name) {
             "getComponent" -> component
+            "getColorFormat" -> WinUISurfaceColorFormat.SRGB_8888
             "close" -> onClose()
             else -> defaultValue(method.returnType)
         }

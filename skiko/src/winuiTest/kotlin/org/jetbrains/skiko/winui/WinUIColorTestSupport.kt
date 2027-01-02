@@ -2,7 +2,12 @@ package org.jetbrains.skiko.winui
 
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Color
+import org.jetbrains.skia.Color4f
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.SurfaceOrigin
 import org.jetbrains.skia.impl.use
@@ -18,8 +23,23 @@ internal fun verifyCompositionColors(priority: Int) {
     try {
         val adapter = bridge.getAdapterPtr(device)
         val hdr = bridge.isHdrOutputSupported(device)
-        println("Composition test on ${bridge.getAdapterName(adapter)}, HDR output = $hdr")
-        if (priority == WINUI_WARP_ADAPTER) assertFalse(hdr)
+        val display = bridge.getHdrDisplayInfo(device)
+        println("Composition test on ${bridge.getAdapterName(adapter)}, output = $display")
+        assertEquals(hdr, display?.isHdrSupported == true)
+        if (priority == WINUI_WARP_ADAPTER) {
+            assertFalse(hdr)
+            assertEquals(null, display)
+        } else if (display != null) {
+            assertTrue(display.deviceName.isNotBlank())
+            assertTrue(display.sdrWhiteLevelNits >= 80f)
+            assertTrue(display.hdrHeadroom >= 1f)
+            if (display.isHdrSupported) {
+                assertTrue(display.maxLuminanceNits > 0f)
+                assertTrue(display.bitsPerColor >= 8)
+            } else {
+                assertEquals(1f, display.hdrHeadroom)
+            }
+        }
         bridge.initFence(device)
         winuiMakeDirect3DContext(adapter, bridge.getDevicePtr(device), bridge.getQueuePtr(device)).use { context ->
             val formats = listOf(
@@ -51,6 +71,7 @@ internal fun verifyCompositionColors(priority: Int) {
                                 assertTrue(surface.readPixels(bitmap, 0, 0))
                                 assertEquals(Color.RED, bitmap.getColor(4, 4))
                             }
+                            if (format == WinUISurfaceColorFormat.SCRGB_F16) verifyExtendedRed(surface, size)
                             context.flushAndSubmit(surface, syncCpu = true)
                         }
                     }
@@ -61,5 +82,25 @@ internal fun verifyCompositionColors(priority: Int) {
         }
     } finally {
         bridge.disposeDevice(device)
+    }
+}
+
+private fun verifyExtendedRed(surface: Surface, size: Int) {
+    val linear = ColorSpace.sRGBLinear
+    Paint().use { paint ->
+        paint.setColor4f(Color4f(2f, 0.5f, 0.25f, 1f), linear)
+        surface.canvas.drawPaint(paint)
+    }
+    Bitmap().use { bitmap ->
+        val info = ImageInfo(size, size, ColorType.RGBA_F16, ColorAlphaType.PREMUL, linear)
+        assertTrue(bitmap.allocPixels(info))
+        assertTrue(surface.readPixels(bitmap, 0, 0))
+        val bytes = checkNotNull(bitmap.readPixels(info))
+        val half = (bytes[0].toInt() and 0xff) or ((bytes[1].toInt() and 0xff) shl 8)
+        // Expect a positive normal binary16 value. Rebias its exponent for binary32.
+        val exponent = half ushr 10
+        assertTrue(exponent in 1..30, "Unexpected red channel bits: $half")
+        val red = Float.fromBits(((exponent + 112) shl 23) or ((half and 1023) shl 13))
+        assertTrue(red > 1.5f, "Extended scRGB red was clipped to $red")
     }
 }

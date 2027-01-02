@@ -9,6 +9,10 @@ interface WinUISkiaLayerSurface : AutoCloseable {
     val renderHost: FrameworkElement
     /** Blend with the window backdrop. Changing this recreates the swap chain on the next frame. */
     var transparency: Boolean
+    var colorFormat: WinUISurfaceColorFormat
+    val activeColorFormat: WinUISurfaceColorFormat?
+    fun isHdrOutputSupported(): Boolean
+    fun hdrDisplayInfo(): WinUIHdrDisplayInfo?
     var renderDelegate: SkikoRenderDelegate?
     var inputHandler: WinUIInputHandler?
     var accessibilityInfo: WinUIAccessibilityInfo

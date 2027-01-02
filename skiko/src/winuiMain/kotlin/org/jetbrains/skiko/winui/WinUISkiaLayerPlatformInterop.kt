@@ -22,6 +22,8 @@ internal class WinUISkiaLayerPlatformInterop(
 
     val activeColorFormat get() = renderer.activeColorFormat
 
+    fun getHdrDisplayInfo() = renderer.getHdrDisplayInfo()
+
     fun isHdrOutputSupported() = renderer.isHdrOutputSupported()
 
     val direct3DInterop: WinUIDirect3DInterop?

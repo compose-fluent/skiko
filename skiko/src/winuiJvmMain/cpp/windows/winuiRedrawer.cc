@@ -26,6 +26,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#ifndef SKIKO_WINUI_UWP
+#include <vector>
+#endif
 
 #include <wrl/client.h>
 
@@ -477,6 +480,58 @@ namespace {
     }
 }
 
+static bool isHdr(const DXGI_OUTPUT_DESC1 &desc) {
+    return desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+}
+
+static bool preferredOutput(void *devicePtr, DXGI_OUTPUT_DESC1 &selected) {
+    auto *device = static_cast<WinUIDirectXDevice *>(devicePtr);
+    if (!device || !isHardware(device->adapter.Get())) return false;
+    for (UINT index = 0; ; ++index) {
+        Microsoft::WRL::ComPtr<IDXGIOutput> output;
+        if (FAILED(device->adapter->EnumOutputs(index, &output))) return selected.AttachedToDesktop;
+        Microsoft::WRL::ComPtr<IDXGIOutput6> output6;
+        DXGI_OUTPUT_DESC1 desc = {};
+        if (FAILED(output->QueryInterface(IID_PPV_ARGS(&output6))) ||
+            FAILED(output6->GetDesc1(&desc)) || !desc.AttachedToDesktop) continue;
+        if (!selected.AttachedToDesktop || isHdr(desc)) selected = desc;
+        if (isHdr(desc)) return true;
+    }
+}
+
+static float sdrWhiteLevel(const wchar_t *deviceName) {
+#ifndef SKIKO_WINUI_UWP
+    UINT32 pathCount = 0, modeCount = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS)
+        return 80.f;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount,
+                           modes.data(), nullptr) != ERROR_SUCCESS) return 80.f;
+    for (UINT32 i = 0; i < pathCount; ++i) {
+        const auto &path = paths[i];
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME source = {};
+        source.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(source),
+                         path.sourceInfo.adapterId, path.sourceInfo.id};
+        if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS ||
+            wcscmp(source.viewGdiDeviceName, deviceName) != 0) continue;
+#ifdef SKIKO_WINUI_MINGW
+        // Kotlin/Native's MinGW headers predate the Windows 10 SDR white level request.
+        constexpr auto DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL =
+            static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(11);
+        struct { DISPLAYCONFIG_DEVICE_INFO_HEADER header; ULONG SDRWhiteLevel; } white = {};
+#else
+        DISPLAYCONFIG_SDR_WHITE_LEVEL white = {};
+#endif
+        white.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, sizeof(white),
+                        path.targetInfo.adapterId, path.targetInfo.id};
+        if (DisplayConfigGetDeviceInfo(&white.header) == ERROR_SUCCESS && white.SDRWhiteLevel >= 1000)
+            return white.SDRWhiteLevel * 80.f / 1000.f;
+    }
+#endif
+    return 80.f;
+}
+
 extern "C" {
     bool skiko_winui_isDeviceLost(void *devicePtr) {
         return !static_cast<WinUIDirectXDevice *>(devicePtr)->checkDevice();
@@ -493,6 +548,7 @@ extern "C" {
     bool skiko_winui_createSwapChain(void *, int32_t, int32_t, bool, int32_t);
     int64_t skiko_winui_compositionSurface(void *, void *, bool);
     bool skiko_winui_isHdrOutputSupported(void *);
+    bool skiko_winui_getHdrDisplayInfo(void *, float *, wchar_t *);
     bool skiko_winui_initFence(void *devicePtr);
     void *skiko_winui_getBufferResourcePtr(void *devicePtr, int32_t index);
     void skiko_winui_releaseBufferResources(void *devicePtr);
@@ -582,6 +638,16 @@ extern "C" {
         JNIEnv *, jobject, jlong device, jlong interop, jboolean uwp
     ) {
         return skiko_winui_compositionSurface(fromJavaPointer<void *>(device), fromJavaPointer<void *>(interop), uwp);
+    }
+
+    JNIEXPORT jboolean JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_queryHdrDisplayInfo(
+        JNIEnv *env, jobject, jlong device, jfloatArray values, jcharArray name) {
+        float data[6];
+        wchar_t deviceName[32];
+        if (!skiko_winui_getHdrDisplayInfo(fromJavaPointer<void *>(device), data, deviceName)) return false;
+        env->SetFloatArrayRegion(values, 0, 6, data);
+        env->SetCharArrayRegion(name, 0, 32, reinterpret_cast<const jchar *>(deviceName));
+        return true;
     }
 
     JNIEXPORT jboolean JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_isHdrOutputSupported(
@@ -849,17 +915,21 @@ extern "C" {
     }
 
     bool skiko_winui_isHdrOutputSupported(void *devicePtr) {
-        auto *device = static_cast<WinUIDirectXDevice *>(devicePtr);
-        if (!device || !isHardware(device->adapter.Get())) return false;
-        for (UINT index = 0; ; ++index) {
-            Microsoft::WRL::ComPtr<IDXGIOutput> output;
-            if (FAILED(device->adapter->EnumOutputs(index, &output))) return false;
-            Microsoft::WRL::ComPtr<IDXGIOutput6> output6;
-            DXGI_OUTPUT_DESC1 desc = {};
-            if (SUCCEEDED(output->QueryInterface(IID_PPV_ARGS(&output6))) &&
-                SUCCEEDED(output6->GetDesc1(&desc)) && desc.AttachedToDesktop &&
-                desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) return true;
-        }
+        DXGI_OUTPUT_DESC1 desc = {};
+        return preferredOutput(devicePtr, desc) && isHdr(desc);
+    }
+
+    bool skiko_winui_getHdrDisplayInfo(void *devicePtr, float *values, wchar_t *name) {
+        DXGI_OUTPUT_DESC1 desc = {};
+        if (!preferredOutput(devicePtr, desc)) return false;
+        values[0] = isHdr(desc) ? 1.f : 0.f;
+        values[1] = static_cast<float>(desc.BitsPerColor);
+        values[2] = desc.MinLuminance;
+        values[3] = desc.MaxLuminance;
+        values[4] = desc.MaxFullFrameLuminance;
+        values[5] = sdrWhiteLevel(desc.DeviceName);
+        memcpy(name, desc.DeviceName, sizeof(desc.DeviceName));
+        return true;
     }
 
     bool skiko_winui_createSwapChain(void *devicePtr, int32_t width, int32_t height,

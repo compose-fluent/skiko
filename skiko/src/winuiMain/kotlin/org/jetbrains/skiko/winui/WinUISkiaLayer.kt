@@ -53,7 +53,7 @@ class WinUISkiaLayer(
     private var hostHeight = 0f
 
     /** Requested presentation format. Changing it recreates the swap chain on the next frame. */
-    var colorFormat: WinUISurfaceColorFormat = WinUISurfaceColorFormat.SRGB_8888
+    override var colorFormat: WinUISurfaceColorFormat = WinUISurfaceColorFormat.SRGB_8888
         set(value) {
             check(!isDisposed) { "WinUISkiaLayer is disposed" }
             if (field == value) return
@@ -62,11 +62,14 @@ class WinUISkiaLayer(
         }
 
     /** Negotiated format, or null before initialization and after disposal. */
-    val activeColorFormat: WinUISurfaceColorFormat?
+    override val activeColorFormat: WinUISurfaceColorFormat?
         get() = if (isDisposed) null else platformInterop.activeColorFormat
 
     /** Whether any attached output of the active adapter currently reports HDR10 (PQ/BT.2020). */
-    fun isHdrOutputSupported(): Boolean = !isDisposed && platformInterop.isHdrOutputSupported()
+    override fun isHdrOutputSupported(): Boolean = !isDisposed && platformInterop.isHdrOutputSupported()
+
+    override fun hdrDisplayInfo(): WinUIHdrDisplayInfo? =
+        if (isDisposed) null else platformInterop.getHdrDisplayInfo()
 
     override var transparency: Boolean = true
         set(value) {

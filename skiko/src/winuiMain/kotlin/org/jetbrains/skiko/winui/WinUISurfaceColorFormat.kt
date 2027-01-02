@@ -29,3 +29,32 @@ internal inline fun negotiateWinUIFormat(
     if (surface != 0L || requested == standard || isLost()) return requested to surface
     return standard to create(standard)
 }
+
+/** Attached output preferred by the adapter. SDR white defaults to 80 nits on UWP. */
+data class WinUIHdrDisplayInfo(
+    val isHdrSupported: Boolean,
+    val bitsPerColor: Int,
+    val minLuminanceNits: Float,
+    val maxLuminanceNits: Float,
+    val maxFullFrameLuminanceNits: Float,
+    val sdrWhiteLevelNits: Float,
+    val deviceName: String = "",
+) {
+    val hdrHeadroom: Float
+        get() = if (isHdrSupported && sdrWhiteLevelNits > 0f && maxLuminanceNits > sdrWhiteLevelNits) {
+            maxLuminanceNits / sdrWhiteLevelNits
+        } else {
+            1f
+        }
+}
+
+// Shared JNI and C ABI layout from skiko_winui_getHdrDisplayInfo, including DXGI's WCHAR[32].
+internal inline fun readHdrDisplayInfo(query: (FloatArray, CharArray) -> Boolean): WinUIHdrDisplayInfo? {
+    val values = FloatArray(6)
+    val name = CharArray(32)
+    if (!query(values, name)) return null
+    return WinUIHdrDisplayInfo(
+        values[0] != 0f, values[1].toInt(), values[2], values[3], values[4], values[5],
+        name.concatToString().substringBefore('\u0000'),
+    )
+}

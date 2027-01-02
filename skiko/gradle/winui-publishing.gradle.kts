@@ -10,9 +10,10 @@ import org.gradle.plugins.signing.SigningExtension
 plugins.apply("signing")
 
 val uwp = providers.gradleProperty("skiko.winui.uwp").orNull == "true"
-val publishArm64 = !uwp && providers.gradleProperty("skiko.winui.publishArm64").orNull == "true"
-val artifactBase = if (uwp) "skiko-uwp" else "skiko-winui"
-val frameworkName = if (uwp) "UWP" else "WinUI"
+val skottie = project.name == "skiko-skottie"
+val publishArm64 = !skottie && !uwp && providers.gradleProperty("skiko.winui.publishArm64").orNull == "true"
+val artifactBase = if (skottie) "skiko-skottie-winui" else if (uwp) "skiko-uwp" else "skiko-winui"
+val frameworkName = if (skottie) "Skottie for WinUI and UWP" else if (uwp) "UWP" else "WinUI"
 
 val skikoRelease = SkikoWinuiRelease.load(rootProject)
 val skikoVersion = providers.provider { SkikoProperties(rootProject).deployVersion }
@@ -72,21 +73,21 @@ tasks.withType<PublishToMavenRepository>().configureEach {
 tasks.register<Jar>("skikoWinuiJavadocJar") {
     group = "build"
     description = "Builds an empty skiko-winui javadoc jar for Maven Central publication."
-    archiveBaseName.set("skiko-winui")
+    archiveBaseName.set("${artifactBase}")
     archiveClassifier.set("javadoc")
 }
 
 tasks.register<Jar>("skikoWinuiJvmJavadocJar") {
     group = "build"
     description = "Builds an empty skiko-winui-jvm javadoc jar for Maven Central publication."
-    archiveBaseName.set("skiko-winui-jvm")
+    archiveBaseName.set("${artifactBase}-jvm")
     archiveClassifier.set("javadoc")
 }
 
 tasks.register<Jar>("skikoWinuiMingwJavadocJar") {
     group = "build"
     description = "Builds an empty skiko-winui-mingw javadoc jar for Maven Central publication."
-    archiveBaseName.set("skiko-winui-mingw")
+    archiveBaseName.set("${artifactBase}-mingw")
     archiveClassifier.set("javadoc")
 }
 
@@ -171,7 +172,7 @@ extensions.configure<PublishingExtension>("publishing") {
         named("kotlinMultiplatform", MavenPublication::class.java) {
             configureSkikoWinuiPom(
                 displayName = "Skiko $frameworkName",
-                displayDescription = "AWT-free Skiko $frameworkName backend",
+                displayDescription = if (skottie) "Kotlin Skottie and SkSG bindings for WinUI and UWP" else "AWT-free Skiko $frameworkName backend",
                 javadocJarTaskName = "skikoWinuiJavadocJar",
             )
             artifactId = "${artifactBase}"
@@ -179,11 +180,11 @@ extensions.configure<PublishingExtension>("publishing") {
         named("winuiJvm", MavenPublication::class.java) {
             configureSkikoWinuiPom(
                 displayName = "Skiko $frameworkName JVM",
-                displayDescription = "AWT-free Skiko $frameworkName JVM backend",
+                displayDescription = if (skottie) "JVM Skottie and SkSG bindings for WinUI and UWP" else "AWT-free Skiko $frameworkName JVM backend",
                 javadocJarTaskName = "skikoWinuiJvmJavadocJar",
             )
             artifactId = "${artifactBase}-jvm"
-            if (!uwp) pom.withXml {
+            if (!skottie && !uwp) pom.withXml {
                 val root = asNode()
                 val dependencies = (root.get("dependencies") as groovy.util.NodeList)
                     .filterIsInstance<groovy.util.Node>()
@@ -197,7 +198,7 @@ extensions.configure<PublishingExtension>("publishing") {
                 }
             }
         }
-        if (!uwp) for (arch in listOf("X64", "Arm64")) {
+        if (!skottie && !uwp) for (arch in listOf("X64", "Arm64")) {
             val publication = if (arch == "X64") "skikoWinuiWindowsRuntime" else "skikoWinuiWindowsArm64Runtime"
             val runtimeArtifact = if (arch == "X64") "${artifactBase}-windows" else "${artifactBase}-runtime-windows-arm64"
             create(publication, MavenPublication::class.java) {
@@ -233,7 +234,7 @@ extensions.configure<PublishingExtension>("publishing") {
                 }
             }
         }
-        create("skikoWinuiMingwRuntime", MavenPublication::class.java) {
+        if (!skottie) create("skikoWinuiMingwRuntime", MavenPublication::class.java) {
             groupId = skikoWinuiGroup.get()
             artifactId = "${artifactBase}-mingw-runtime"
             version = skikoVersion.get()
@@ -269,11 +270,11 @@ extensions.configure<PublishingExtension>("publishing") {
             named("winuiMingw", MavenPublication::class.java) {
                 configureSkikoWinuiPom(
                     displayName = "Skiko $frameworkName MinGW",
-                    displayDescription = "AWT-free Skiko $frameworkName Kotlin/Native mingwX64 backend",
+                    displayDescription = if (skottie) "mingwX64 Skottie and SkSG bindings for WinUI and UWP" else "AWT-free Skiko $frameworkName Kotlin/Native mingwX64 backend",
                     javadocJarTaskName = "skikoWinuiMingwJavadocJar",
                 )
                 artifactId = "${artifactBase}-mingw"
-                pom.withXml {
+                if (!skottie) pom.withXml {
                     val root = asNode()
                     val dependencies = (root.get("dependencies") as groovy.util.NodeList)
                         .filterIsInstance<groovy.util.Node>()
@@ -302,50 +303,23 @@ extensions.configure<SigningExtension>("signing") {
     }
 }
 
-tasks.register("publishSkikoWinuiToMavenLocal") {
-    group = "publishing"
-    description = "Publishes the current skiko-winui JVM, mingw, and Windows runtime artifacts to Maven Local."
-    val publicationTasks = mutableListOf(
-        "publishKotlinMultiplatformPublicationToMavenLocal",
-        "publishWinuiJvmPublicationToMavenLocal",
-        "publishSkikoWinuiWindowsRuntimePublicationToMavenLocal",
-    )
-    if (publishArm64) publicationTasks += "publishSkikoWinuiWindowsArm64RuntimePublicationToMavenLocal"
-    if (winuiMingwEnabled.get()) {
-        publicationTasks += "publishWinuiMingwPublicationToMavenLocal"
-        publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToMavenLocal"
+for (destination in listOf("MavenLocal", "BuildRepo", "MavenCentral")) {
+    val aggregate = "publishSkikoWinuiTo$destination"
+    tasks.register(aggregate) {
+        group = "publishing"
+        description = "Publishes $artifactBase and its supported targets to $destination."
+        val repository = if (destination == "MavenLocal") destination else "${destination}Repository"
+        val publications = buildList {
+            add("KotlinMultiplatform")
+            add("WinuiJvm")
+            if (!skottie && !uwp) add("SkikoWinuiWindowsRuntime")
+            if (publishArm64) add("SkikoWinuiWindowsArm64Runtime")
+            if (winuiMingwEnabled.get()) {
+                add("WinuiMingw")
+                if (!skottie) add("SkikoWinuiMingwRuntime")
+            }
+        }
+        dependsOn(publications.map { "publish${it}PublicationTo$repository" })
+        if (!skottie && !uwp) dependsOn(":skiko-skottie:$aggregate")
     }
-    dependsOn(publicationTasks.filterNot { uwp && it.startsWith("publishSkikoWinuiWindowsRuntime") })
-}
-
-tasks.register("publishSkikoWinuiToBuildRepo") {
-    group = "publishing"
-    description = "Publishes the current skiko-winui JVM, mingw, and Windows runtime artifacts to the local BuildRepo."
-    val publicationTasks = mutableListOf(
-        "publishKotlinMultiplatformPublicationToBuildRepoRepository",
-        "publishWinuiJvmPublicationToBuildRepoRepository",
-        "publishSkikoWinuiWindowsRuntimePublicationToBuildRepoRepository",
-    )
-    if (publishArm64) publicationTasks += "publishSkikoWinuiWindowsArm64RuntimePublicationToBuildRepoRepository"
-    if (winuiMingwEnabled.get()) {
-        publicationTasks += "publishWinuiMingwPublicationToBuildRepoRepository"
-        publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToBuildRepoRepository"
-    }
-    dependsOn(publicationTasks.filterNot { uwp && it.startsWith("publishSkikoWinuiWindowsRuntime") })
-}
-
-tasks.register("publishSkikoWinuiToMavenCentral") {
-    group = "publishing"
-    description = "Publishes skiko-winui SNAPSHOT artifacts to the Maven Central snapshots repository."
-    val publicationTasks = mutableListOf(
-        "publishKotlinMultiplatformPublicationToMavenCentralRepository",
-        "publishWinuiJvmPublicationToMavenCentralRepository",
-        "publishSkikoWinuiWindowsRuntimePublicationToMavenCentralRepository",
-    )
-    if (publishArm64) publicationTasks += "publishSkikoWinuiWindowsArm64RuntimePublicationToMavenCentralRepository"
-    if (winuiMingwEnabled.get()) {
-        publicationTasks += "publishWinuiMingwPublicationToMavenCentralRepository"
-        publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToMavenCentralRepository"
-    }
-    dependsOn(publicationTasks.filterNot { uwp && it.startsWith("publishSkikoWinuiWindowsRuntime") })
 }
