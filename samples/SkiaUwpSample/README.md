@@ -5,7 +5,7 @@ UWP development package registration available. Publish the UWP artifacts
 to the local BuildRepo first. Run from the fork root in PowerShell.
 
 ```powershell
-.\gradlew.bat -p samples/SkiaUwpSample '-Pskiko.winui.version=0.156.1-alpha02' --max-workers=3 runWinAppPackageMingwX64MainDebugExecutable --detach
+.\gradlew.bat -p samples/SkiaUwpSample '-Pskiko.winui.version=0.156.1-alpha03' --max-workers=3 runWinAppPackageMingwX64MainDebugExecutable --detach
 ```
 
 The toolkit registers a development AppX layout and activates the app.
