@@ -31,17 +31,18 @@ internal class WinUISkiaLayerPlatformInterop(
     override fun close() = renderer.close()
 }
 
-/** The visual and brush live with the host. Only the surface follows the DXGI swap chain. */
+/** The visual lives with the host. Recreate its brush after device loss. */
 @OptIn(InternalWinRTApi::class)
 internal class WinUICompositionBinding(private val host: FrameworkElement) : AutoCloseable {
     private val compositor = ElementCompositionPreview.getElementVisual(host).compositor
     private val interop = compositor.nativeObject.queryInterface(Guid(compositorInteropId)).getOrThrow()
     val pointer = winuiNativePointer(interop.pointer.value)
-    private val brush = compositor.createSurfaceBrush().apply {
+    private fun createBrush() = compositor.createSurfaceBrush().apply {
         stretch = CompositionStretch.None
         horizontalAlignmentRatio = 0f
         verticalAlignmentRatio = 0f
     }
+    private var brush = createBrush()
     private val sprite = compositor.createSpriteVisual().also {
         it.brush = brush
         ElementCompositionPreview.setElementChildVisual(host, it)
@@ -81,9 +82,33 @@ internal class WinUICompositionBinding(private val host: FrameworkElement) : Aut
     }
 
     fun unbind() {
-        brush.surface = null
-        surface?.close()
-        surface = null
+        try {
+            brush.surface = null
+        } finally {
+            surface?.close()
+            surface = null
+        }
+    }
+
+    fun discardBrush() {
+        val previous = brush
+        val replacement = createBrush()
+        try {
+            sprite.brush = replacement
+        } catch (failure: Throwable) {
+            replacement.close()
+            replacement.nativeObject.close()
+            throw failure
+        }
+        brush = replacement
+        try {
+            previous.surface = null
+        } finally {
+            surface?.close()
+            surface = null
+            previous.close()
+            previous.nativeObject.close()
+        }
     }
 
     override fun close() {

@@ -229,31 +229,6 @@ namespace {
     }
 
 #ifdef SKIKO_WINUI_MINGW
-    HRESULT createD3D12DeviceRaw(
-        IUnknown *adapter,
-        D3D_FEATURE_LEVEL minimumFeatureLevel,
-        ID3D12Device **device
-    ) {
-        return createD3D12Device(
-            adapter,
-            minimumFeatureLevel,
-            SKIKO_IID_ID3D12Device,
-            reinterpret_cast<void **>(device)
-        );
-    }
-
-    HRESULT createCommandQueueRaw(
-        ID3D12Device *device,
-        const D3D12_COMMAND_QUEUE_DESC *desc,
-        ID3D12CommandQueue **queue
-    ) {
-        return device->CreateCommandQueue(
-            desc,
-            SKIKO_IID_ID3D12CommandQueue,
-            reinterpret_cast<void **>(queue)
-        );
-    }
-
     HRESULT createFenceRaw(
         ID3D12Device *device,
         UINT64 initialValue,
@@ -391,6 +366,15 @@ namespace {
 
 #endif
 
+    constexpr bool isDeviceLoss(HRESULT result) {
+        return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET ||
+            result == DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+    }
+
+    static_assert(isDeviceLoss(DXGI_ERROR_DEVICE_REMOVED) && isDeviceLoss(DXGI_ERROR_DEVICE_RESET) &&
+                  isDeviceLoss(DXGI_ERROR_DRIVER_INTERNAL_ERROR) && !isDeviceLoss(DXGI_ERROR_INVALID_CALL) &&
+                  !isDeviceLoss(S_OK));
+
     class WinUIDirectXDevice {
     public:
         Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
@@ -404,10 +388,26 @@ namespace {
         HANDLE fenceEvent = NULL;
         unsigned int bufferIndex = 0;
 
+        bool lost = false;
+
+        bool checkDevice(HRESULT result = S_OK) {
+            lost = lost || isDeviceLoss(result) || device->GetDeviceRemovedReason() != S_OK;
+            return !lost && SUCCEEDED(result);
+        }
+
         bool waitForFence(uint64_t value) {
-            if (!value || fence->GetCompletedValue() >= value) return true;
-            return SUCCEEDED(fence->SetEventOnCompletion(value, fenceEvent)) &&
-                WaitForSingleObjectEx(fenceEvent, INFINITE, FALSE) == WAIT_OBJECT_0;
+            if (!checkDevice()) return false;
+            if (!value) return true;
+            const UINT64 completed = fence->GetCompletedValue();
+            if (completed == UINT64_MAX) return checkDevice(DXGI_ERROR_DEVICE_REMOVED);
+            if (completed >= value) return checkDevice();
+            if (!checkDevice(fence->SetEventOnCompletion(value, fenceEvent))) return false;
+            // Recheck removal even if the driver never signals the event.
+            while (checkDevice()) {
+                DWORD wait = WaitForSingleObjectEx(fenceEvent, 100, FALSE);
+                if (wait != WAIT_TIMEOUT) return wait == WAIT_OBJECT_0 && checkDevice();
+            }
+            return false;
         }
 
         ~WinUIDirectXDevice() {
@@ -458,66 +458,29 @@ namespace {
         ));
     }
 
+    // Negative preference is reserved for explicit software rendering.
+    IDXGIAdapter1 *warpAdapter(IDXGIFactory4 *factory) {
+        IDXGIAdapter1 *adapter = nullptr;
+        HRESULT hr = factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter));
 #ifdef SKIKO_WINUI_MINGW
-    const UINT WinUIMingwDxgiAdapterFlagSoftware = 2;
-    const int WinUIGpuPriorityIntegrated = 1;
-
-    bool canCreateD3D12Device(IDXGIAdapter1 *adapter, D3D_FEATURE_LEVEL featureLevel) {
-        return SUCCEEDED(createD3D12Device(adapter, featureLevel, SKIKO_IID_ID3D12Device, nullptr));
-    }
-
-    bool isBetterAdapterForPriority(
-        const DXGI_ADAPTER_DESC1 &candidate,
-        const DXGI_ADAPTER_DESC1 &current,
-        int32_t adapterPriority
-    ) {
-        if (adapterPriority == WinUIGpuPriorityIntegrated) {
-            return candidate.DedicatedVideoMemory < current.DedicatedVideoMemory;
-        }
-        return candidate.DedicatedVideoMemory > current.DedicatedVideoMemory;
-    }
-
-    void *chooseAdapterByGpuPreference(Microsoft::WRL::ComPtr<IDXGIFactory4> deviceFactory, int32_t adapterPriority) {
-        Microsoft::WRL::ComPtr<SkikoIDXGIFactory6> factory6;
-        HRESULT queryResult = deviceFactory->QueryInterface(
-            SKIKO_IID_IDXGIFactory6,
-            reinterpret_cast<void **>(factory6.GetAddressOf())
-        );
-        if (FAILED(queryResult)) {
-            return nullptr;
-        }
-
-        for (UINT adapterIndex = 0;; ++adapterIndex) {
-            IDXGIAdapter1 *adapter = nullptr;
-            HRESULT enumResult = factory6->EnumAdapterByGpuPreference(
-                adapterIndex,
-                static_cast<SkikoWinUIGpuPreference>(adapterPriority),
-                SKIKO_IID_IDXGIAdapter1,
-                reinterpret_cast<void **>(&adapter)
-            );
-            if (FAILED(enumResult)) {
-                break;
-            }
-
-            DXGI_ADAPTER_DESC1 desc;
-            adapter->GetDesc1(&desc);
-            const bool isSoftware = (desc.Flags & WinUIMingwDxgiAdapterFlagSoftware) != 0;
-            if (!isSoftware && canCreateD3D12Device(adapter, D3D_FEATURE_LEVEL_11_0)) {
-                return toNativePointer(adapter);
-            }
-            adapter->Release();
-        }
-
-        return nullptr;
-    }
-#else
-    bool canCreateD3D12Device(IDXGIAdapter1 *adapter, D3D_FEATURE_LEVEL featureLevel) {
-        return SUCCEEDED(createD3D12Device(adapter, featureLevel, _uuidof(ID3D12Device), nullptr));
-    }
+        if (FAILED(hr)) setLastErrorMessage(__FUNCTION__, "EnumWarpAdapter", hr);
 #endif
+        return SUCCEEDED(hr) ? adapter : nullptr;
+    }
+
+    bool isHardware(IDXGIAdapter1 *adapter) {
+        DXGI_ADAPTER_DESC1 desc = {};
+        // MinGW's DXGI headers omit DXGI_ADAPTER_FLAG_SOFTWARE.
+        constexpr UINT softwareFlag = 2;
+        return SUCCEEDED(adapter->GetDesc1(&desc)) && !(desc.Flags & softwareFlag);
+    }
 }
 
 extern "C" {
+    bool skiko_winui_isDeviceLost(void *devicePtr) {
+        return !static_cast<WinUIDirectXDevice *>(devicePtr)->checkDevice();
+    }
+
     void *skiko_winui_chooseAdapter(int32_t adapterPriority);
     void *skiko_winui_createDirectXDevice(void *adapterPtr);
     void *skiko_winui_createDirectXDeviceSharing(void *sourceDevicePtr);
@@ -539,7 +502,13 @@ extern "C" {
     void skiko_winui_throwRenderExceptionForSmoke(const char *message);
 
 #ifndef SKIKO_WINUI_MINGW
-    JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_chooseAdapter(
+    JNIEXPORT jboolean JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_isDeviceLost(
+        JNIEnv *, jobject, jlong devicePtr
+    ) {
+        return skiko_winui_isDeviceLost(fromJavaPointer<void *>(devicePtr));
+    }
+
+    JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_chooseNativeAdapter(
         JNIEnv *env,
         jobject,
         jint adapterPriority
@@ -749,76 +718,35 @@ extern "C" {
             return nullptr;
         }
 
+        if (adapterPriority < 0) return warpAdapter(deviceFactory.Get());
+
 #ifdef SKIKO_WINUI_MINGW
-        void *adapterByGpuPreference = chooseAdapterByGpuPreference(deviceFactory, adapterPriority);
-        if (adapterByGpuPreference != nullptr) {
-            return adapterByGpuPreference;
-        }
-
-        IDXGIAdapter1 *bestAdapter = nullptr;
-        DXGI_ADAPTER_DESC1 bestDesc = {};
-        bestDesc.DedicatedVideoMemory = adapterPriority == WinUIGpuPriorityIntegrated
-            ? static_cast<SIZE_T>(-1)
-            : 0;
-        for (UINT adapterIndex = 0;; ++adapterIndex) {
-            IDXGIAdapter1 *adapter = nullptr;
-            if (!SUCCEEDED(deviceFactory->EnumAdapters1(adapterIndex, &adapter))) {
-                break;
-            }
-
-            DXGI_ADAPTER_DESC1 desc;
-            adapter->GetDesc1(&desc);
-            const bool isSoftware = (desc.Flags & WinUIMingwDxgiAdapterFlagSoftware) != 0;
-            if (!isSoftware && canCreateD3D12Device(adapter, D3D_FEATURE_LEVEL_11_0)) {
-                if (bestAdapter == nullptr || isBetterAdapterForPriority(desc, bestDesc, adapterPriority)) {
-                    if (bestAdapter != nullptr) {
-                        bestAdapter->Release();
-                    }
-                    bestAdapter = adapter;
-                    bestDesc = desc;
-                } else {
-                    adapter->Release();
-                }
-            } else {
-                adapter->Release();
-            }
-        }
-        if (bestAdapter != nullptr) {
-            return toNativePointer(bestAdapter);
-        }
-        setLastErrorMessage(__FUNCTION__, "No non-software D3D12 adapter found");
+        Microsoft::WRL::ComPtr<SkikoIDXGIFactory6> factory6;
+        deviceFactory->QueryInterface(SKIKO_IID_IDXGIFactory6, reinterpret_cast<void **>(factory6.GetAddressOf()));
 #else
         Microsoft::WRL::ComPtr<IDXGIFactory6> factory6;
-        if (!SUCCEEDED(deviceFactory->QueryInterface(IID_PPV_ARGS(&factory6)))) {
-            return nullptr;
-        }
-
-        for (UINT adapterIndex = 0;; ++adapterIndex) {
-            IDXGIAdapter1 *adapter = nullptr;
-            if (!SUCCEEDED(factory6->EnumAdapterByGpuPreference(
-                    adapterIndex,
-                    static_cast<DXGI_GPU_PREFERENCE>(adapterPriority),
-                    IID_PPV_ARGS(&adapter)
-                ))) {
-                break;
-            }
-
-            DXGI_ADAPTER_DESC1 desc;
-            adapter->GetDesc1(&desc);
-            const bool isSoftware = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
-            if (!isSoftware && SUCCEEDED(D3D12CreateDevice(
-                    adapter,
-                    D3D_FEATURE_LEVEL_11_0,
-                    _uuidof(ID3D12Device),
-                    nullptr
-                ))) {
-                return toNativePointer(adapter);
-            }
-            adapter->Release();
-        }
+        deviceFactory->QueryInterface(IID_PPV_ARGS(&factory6));
 #endif
-
-        return nullptr;
+        for (UINT index = 0;; ++index) {
+            Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+            HRESULT hr;
+            if (factory6) {
+#ifdef SKIKO_WINUI_MINGW
+                hr = factory6->EnumAdapterByGpuPreference(index, static_cast<SkikoWinUIGpuPreference>(adapterPriority),
+                    SKIKO_IID_IDXGIAdapter1, reinterpret_cast<void **>(adapter.GetAddressOf()));
+#else
+                hr = factory6->EnumAdapterByGpuPreference(index, static_cast<DXGI_GPU_PREFERENCE>(adapterPriority),
+                    IID_PPV_ARGS(&adapter));
+#endif
+            } else {
+                hr = deviceFactory->EnumAdapters1(index, &adapter);
+            }
+            if (FAILED(hr)) break;
+            if (isHardware(adapter.Get()) && SUCCEEDED(createD3D12Device(adapter.Get(), D3D_FEATURE_LEVEL_11_0, nullptr))) {
+                return adapter.Detach();
+            }
+        }
+        return warpAdapter(deviceFactory.Get());
     }
 
     void *skiko_winui_createDirectXDevice(
@@ -835,52 +763,27 @@ extern "C" {
         Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
         adapter.Attach(fromNativePointer<IDXGIAdapter1 *>(adapterPtr));
 
-        D3D_FEATURE_LEVEL maxSupportedFeatureLevel = D3D_FEATURE_LEVEL_12_0;
-        D3D_FEATURE_LEVEL featureLevels[] = {
-            D3D_FEATURE_LEVEL_12_1,
-            D3D_FEATURE_LEVEL_12_0
-        };
-
-        for (int i = 0; i < _countof(featureLevels); i++) {
-            if (canCreateD3D12Device(adapter.Get(), featureLevels[i])) {
-                maxSupportedFeatureLevel = featureLevels[i];
-                break;
-            }
-        }
-
         Microsoft::WRL::ComPtr<ID3D12Device> d3dDevice;
-#ifdef SKIKO_WINUI_MINGW
-        ID3D12Device *d3dDeviceRaw = nullptr;
-        HRESULT deviceResult = createD3D12DeviceRaw(adapter.Get(), maxSupportedFeatureLevel, &d3dDeviceRaw);
-        if (FAILED(deviceResult)) {
-            setLastErrorMessage(__FUNCTION__, "D3D12CreateDevice", deviceResult);
-            return nullptr;
-        }
-        d3dDevice.Attach(d3dDeviceRaw);
-#else
-        if (FAILED(createD3D12Device(adapter.Get(), maxSupportedFeatureLevel, &d3dDevice))) {
-            return nullptr;
-        }
-#endif
-
-        D3D12_COMMAND_QUEUE_DESC queueDesc = {};
-        queueDesc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
-        queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-
         Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+        D3D12_COMMAND_QUEUE_DESC queueDesc = {};
+        queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        auto initialize = [&]() {
+            HRESULT hr = createD3D12Device(adapter.Get(), D3D_FEATURE_LEVEL_11_0, d3dDevice.ReleaseAndGetAddressOf());
+            if (FAILED(hr)) return hr;
+            return createCommandQueue(d3dDevice.Get(), &queueDesc, queue.ReleaseAndGetAddressOf());
+        };
+        HRESULT hr = initialize();
+        // Capability probes can succeed even when actual device/queue creation fails.
+        if (FAILED(hr) && isHardware(adapter.Get())) {
+            adapter.Attach(static_cast<IDXGIAdapter1 *>(skiko_winui_chooseAdapter(-1)));
+            if (adapter) hr = initialize();
+        }
+        if (FAILED(hr)) {
 #ifdef SKIKO_WINUI_MINGW
-        ID3D12CommandQueue *queueRaw = nullptr;
-        HRESULT queueResult = createCommandQueueRaw(d3dDevice.Get(), &queueDesc, &queueRaw);
-        if (FAILED(queueResult)) {
-            setLastErrorMessage(__FUNCTION__, "ID3D12Device::CreateCommandQueue", queueResult);
-            return nullptr;
-        }
-        queue.Attach(queueRaw);
-#else
-        if (FAILED(createCommandQueue(d3dDevice.Get(), &queueDesc, &queue))) {
-            return nullptr;
-        }
+            setLastErrorMessage(__FUNCTION__, "D3D12 device/queue creation", hr);
 #endif
+            return nullptr;
+        }
 
         WinUIDirectXDevice *result = new WinUIDirectXDevice();
         result->adapter = adapter;
@@ -999,7 +902,7 @@ extern "C" {
         }
         device->buffers[index].Reset();
         HRESULT bufferResult = getSwapChainBuffer(device->swapChain.Get(), index, &device->buffers[index]);
-        if (FAILED(bufferResult)) {
+        if (!device->checkDevice(bufferResult)) {
 #ifdef SKIKO_WINUI_MINGW
             setLastErrorMessage(__FUNCTION__, "IDXGISwapChain::GetBuffer", bufferResult);
 #endif
@@ -1021,7 +924,7 @@ extern "C" {
     int32_t skiko_winui_getBufferIndex(void *devicePtr) {
         WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
         device->bufferIndex = device->swapChain->GetCurrentBackBufferIndex();
-        if (!device->waitForFence(device->fenceValues[device->bufferIndex])) return -1;
+        if (device->bufferIndex >= WinUIBuffersCount || !device->waitForFence(device->fenceValues[device->bufferIndex])) return -1;
         return static_cast<int32_t>(device->bufferIndex);
     }
 
@@ -1030,20 +933,20 @@ extern "C" {
         WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
         const UINT64 fenceValue = device->nextFenceValue + 1;
         HRESULT presentResult = device->swapChain->Present(static_cast<int>(isVsyncEnabled), 0);
-        if (FAILED(presentResult)) {
+        if (!device->checkDevice(presentResult)) {
 #ifdef SKIKO_WINUI_MINGW
             setLastErrorMessage(__FUNCTION__, "IDXGISwapChain::Present", presentResult);
 #endif
             return false;
         }
         HRESULT signalResult = device->queue->Signal(device->fence.Get(), fenceValue);
-#ifdef SKIKO_WINUI_MINGW
-        if (FAILED(signalResult)) {
-            setLastErrorMessage(__FUNCTION__, "ID3D12CommandQueue::Signal", signalResult);
-        }
-#endif
         // Never publish an unsignaled value: teardown would wait forever.
-        if (FAILED(signalResult)) return false;
+        if (!device->checkDevice(signalResult)) {
+#ifdef SKIKO_WINUI_MINGW
+            setLastErrorMessage(__FUNCTION__, "ID3D12CommandQueue::Signal", signalResult);
+#endif
+            return false;
+        }
         device->nextFenceValue = fenceValue;
         device->fenceValues[device->bufferIndex] = fenceValue;
         return true;
@@ -1069,7 +972,7 @@ extern "C" {
             setLastErrorMessage(__FUNCTION__, "IDXGISwapChain::ResizeBuffers", resizeResult);
         }
 #endif
-        return SUCCEEDED(resizeResult);
+        return device->checkDevice(resizeResult);
     }
 
     void skiko_winui_disposeDevice(void *devicePtr) {

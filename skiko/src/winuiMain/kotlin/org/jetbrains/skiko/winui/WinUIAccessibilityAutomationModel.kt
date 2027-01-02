@@ -36,21 +36,6 @@ internal class WinUIAccessibilityAutomationModel(
     fun focusedNode(): WinUIAccessibilityAutomationNode? =
         tree?.focusedNode?.id?.let(::node)
 
-    fun patternProvider(
-        nodeId: Long,
-        pattern: PatternInterface,
-    ): WinUIAccessibilityAutomationPatternProvider? {
-        val node = node(nodeId) ?: return null
-        return if (pattern in node.patterns) {
-            WinUIAccessibilityAutomationPatternProvider(
-                nodeId = nodeId,
-                pattern = pattern,
-            )
-        } else {
-            null
-        }
-    }
-
     fun setFocus(nodeId: Long): Boolean =
         performAction(nodeId, WinUIAccessibilityAction.FOCUS)
 
@@ -110,6 +95,7 @@ internal data class WinUIAccessibilityAutomationNode(
     val fullDescription: String,
     val localizedControlType: String,
     val controlType: AutomationControlType,
+    val actions: Set<WinUIAccessibilityAction>,
     val patterns: Set<PatternInterface>,
     val enabled: Boolean,
     val focusable: Boolean,
@@ -120,11 +106,6 @@ internal data class WinUIAccessibilityAutomationNode(
     val editable: Boolean,
     val password: Boolean,
     val value: String,
-)
-
-internal data class WinUIAccessibilityAutomationPatternProvider(
-    val nodeId: Long,
-    val pattern: PatternInterface,
 )
 
 internal data class WinUIAccessibilityAutomationChanges(
@@ -157,6 +138,7 @@ private fun WinUIAccessibilityNode.toAutomationNode(
         fullDescription = info.fullDescription,
         localizedControlType = info.localizedControlType,
         controlType = info.role.toAutomationControlType(),
+        actions = actions,
         patterns = automationPatterns(),
         enabled = state.enabled,
         focusable = state.focusable,
@@ -183,10 +165,6 @@ private fun WinUIAccessibilityNode.automationPatterns(): Set<PatternInterface> =
         }
         if (WinUIAccessibilityAction.SET_TEXT in actions || state.editable) {
             add(PatternInterface.Value)
-            add(PatternInterface.Text)
-            add(PatternInterface.TextEdit)
-        } else if (info.role == WinUIAccessibilityRole.TEXT) {
-            add(PatternInterface.Text)
         }
         if (WinUIAccessibilityAction.EXPAND in actions || WinUIAccessibilityAction.COLLAPSE in actions || state.expanded != null) {
             add(PatternInterface.ExpandCollapse)
@@ -197,7 +175,7 @@ private fun WinUIAccessibilityNode.automationPatterns(): Set<PatternInterface> =
         if (state.checked != null) {
             add(PatternInterface.Toggle)
         }
-        if (state.selected) {
+        if (state.selected || info.role == WinUIAccessibilityRole.LIST_ITEM) {
             add(PatternInterface.SelectionItem)
         }
     }

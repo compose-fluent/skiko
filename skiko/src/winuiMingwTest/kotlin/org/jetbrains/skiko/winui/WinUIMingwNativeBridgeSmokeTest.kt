@@ -43,9 +43,32 @@ class WinUIMingwNativeBridgeSmokeTest {
         assertNotEquals(
             illegal = WinUINullPointer,
             actual = adapter,
-            message = "Expected skiko-winui mingw native bridge to find a non-software D3D12 adapter.",
+            message = "Expected skiko-winui mingw native bridge to find a D3D12 adapter.",
         )
 
+        val device = bridge.createDirectXDevice(adapter)
+        assertNotEquals(WinUINullPointer, device, bridge.getLastErrorMessage())
+        try {
+            verifyAdapter(bridge, bridge.getAdapterPtr(device))
+        } finally {
+            bridge.disposeDevice(device)
+        }
+    }
+
+    @Test
+    fun createsWarpDevice() {
+        val bridge = winuiDirect3DRenderBridge()
+        val device = bridge.createDirectXDevice(bridge.chooseAdapter(WINUI_WARP_ADAPTER))
+        assertNotEquals(WinUINullPointer, device, bridge.getLastErrorMessage())
+        try {
+            assertTrue(bridge.getAdapterName(bridge.getAdapterPtr(device)).contains("Microsoft"))
+            assertTrue(!bridge.isDeviceLost(device))
+        } finally {
+            bridge.disposeDevice(device)
+        }
+    }
+
+    private fun verifyAdapter(bridge: WinUIDirect3DRenderBridge, adapter: WinUINativePointer) {
         val name = bridge.getAdapterName(adapter)
         assertTrue(
             actual = name.isNotBlank(),

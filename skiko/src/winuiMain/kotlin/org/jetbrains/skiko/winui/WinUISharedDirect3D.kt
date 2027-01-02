@@ -23,17 +23,52 @@ internal class WinUISharedDirect3D private constructor(
     private val bridge: WinUIDirect3DRenderBridge,
     private val threadId: Long,
 ) {
-    /** The native devices of the layers that use this device, in creation order. */
-    private val members = ArrayList<WinUINativePointer>()
+    // D3D12 devices are singletons per adapter. Before recreating one, release every
+    // layer's swap chain, even for idle layers that would otherwise retain the lost device.
+    private val members = linkedMapOf<WinUINativePointer, (Boolean) -> Unit>()
     private var context: DirectContext? = null
     private var cleanupTimer: WinUIDispatcherTimer? = null
     private var isCleanupTimerRunning = false
     private var hasFramesSinceCleanup = false
 
+    var lost = false
+        private set
+
+    /** A layer can release its handle independently. Device removal invalidates every handle. */
+    inner class Interop(device: WinUINativePointer) : WinUIDirect3DInterop {
+        override val directContext = context()
+        override val devicePtr = bridge.getDevicePtr(device)
+        override val queuePtr = bridge.getQueuePtr(device)
+        var released = false
+        override val isValid: Boolean get() = !released && !lost
+    }
+
+    // Retire the entire generation before any layer acquires a replacement.
+    fun invalidate(initiator: WinUINativePointer) {
+        if (lost) return
+        lost = true
+        winuiSynchronized(lock) {
+            if (byThread[threadId] === this) byThread.remove(threadId)
+        }
+        cleanupTimer?.stop()
+        context?.abandon()
+        // Callbacks release their entries. Do not hold the registry lock across COM calls.
+        val pending = members.toList()
+        var failure: Throwable? = null
+        for ((device, discard) in pending) {
+            try {
+                discard(device != initiator)
+            } catch (cause: Throwable) {
+                if (failure == null) failure = cause else failure.addSuppressed(cause)
+            }
+        }
+        failure?.let { throw it }
+    }
+
     /** The Skia context of the device, created on first use. */
     fun context(): DirectContext =
         context ?: run {
-            val source = members.first()
+            val source = members.keys.first()
             winuiMakeDirect3DContext(
                 adapterPtr = bridge.getAdapterPtr(source),
                 devicePtr = bridge.getDevicePtr(source),
@@ -49,7 +84,7 @@ internal class WinUISharedDirect3D private constructor(
         val isLast = winuiSynchronized(lock) {
             members.remove(device)
             if (members.isEmpty()) {
-                byThread.remove(threadId)
+                if (byThread[threadId] === this) byThread.remove(threadId)
                 true
             } else {
                 false
@@ -86,6 +121,7 @@ internal class WinUISharedDirect3D private constructor(
     }
 
     private fun cleanUp() {
+        if (lost) return
         val context = context ?: return
         val before = if (WinUIFrameStats.isEnabled) winuiDescribeGpuMemory(context) else null
         winuiPerformDeferredCleanup(context, ResourceIdleTime.inWholeMilliseconds)
@@ -121,21 +157,22 @@ internal class WinUISharedDirect3D private constructor(
          */
         fun acquire(
             bridge: WinUIDirect3DRenderBridge,
+            onLost: (scheduleRedraw: Boolean) -> Unit,
             createDevice: () -> WinUINativePointer,
         ): Pair<WinUISharedDirect3D, WinUINativePointer> {
             val threadId = winuiCurrentThreadId()
             val existing = winuiSynchronized(lock) { byThread[threadId]?.takeIf { it.members.isNotEmpty() } }
                 ?.takeIf { isSharingEnabled }
             if (existing != null) {
-                val device = bridge.createDirectXDeviceSharing(existing.members.first())
+                val device = bridge.createDirectXDeviceSharing(existing.members.keys.first())
                 if (device != WinUINullPointer) {
-                    winuiSynchronized(lock) { existing.members += device }
+                    winuiSynchronized(lock) { existing.members[device] = onLost }
                     return existing to device
                 }
             }
             val device = createDevice()
             val shared = WinUISharedDirect3D(bridge, threadId)
-            shared.members += device
+            shared.members[device] = onLost
             // A device that could not be shared stays on its own; the shared one remains registered.
             winuiSynchronized(lock) {
                 if (byThread[threadId]?.members.isNullOrEmpty()) {

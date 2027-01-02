@@ -14,6 +14,8 @@ internal actual val WinUINullPointer: WinUINativePointer = 0L
 
 @OptIn(ExperimentalForeignApi::class)
 internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
+    override fun isDeviceLost(device: WinUINativePointer): Boolean = winuiIsDeviceLost(device)
+
     override fun chooseAdapter(adapterPriority: Int): WinUINativePointer =
         winuiChooseAdapter(adapterPriority)
 
@@ -132,6 +134,9 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
         }
     }
 }
+
+@ExternalSymbolName("skiko_winui_isDeviceLost")
+private external fun winuiIsDeviceLost(device: WinUINativePointer): Boolean
 
 @ExternalSymbolName("skiko_winui_chooseAdapter")
 private external fun winuiChooseAdapter(adapterPriority: Int): WinUINativePointer

@@ -2,7 +2,10 @@ package org.jetbrains.skiko.winui
 
 internal expect val WinUINullPointer: WinUINativePointer
 
+internal const val WINUI_WARP_ADAPTER = -1
+
 internal interface WinUIDirect3DRenderBridge {
+    fun isDeviceLost(device: WinUINativePointer): Boolean
     fun chooseAdapter(adapterPriority: Int): WinUINativePointer
     fun createDirectXDevice(
         adapter: WinUINativePointer,
