@@ -28,21 +28,28 @@ UPSTREAM = "https://github.com/JetBrains/skiko"
 CENTRAL = "https://central.sonatype.com/api/v1/publisher"
 GROUP = "io.github.compose-fluent"
 ROOTS = ("skiko-winui", "skiko-uwp")
+KMP_ROOTS = ("skiko-winui", "skiko-uwp", "skiko-skottie-winui")
+KMP_TARGETS = {f"{root}-{target}": root for root in KMP_ROOTS for target in ("jvm", "mingw")}
 KMP_ARTIFACTS = tuple(root + suffix for root in ROOTS for suffix in ("", "-jvm", "-mingw"))
 ARTIFACTS = KMP_ARTIFACTS + (
     "skiko-winui-windows",
     "skiko-winui-runtime-windows-arm64",
     "skiko-winui-mingw-runtime",
     "skiko-uwp-mingw-runtime",
+    "skiko-skottie-winui",
+    "skiko-skottie-winui-jvm",
+    "skiko-skottie-winui-mingw",
 )
 
 
 def framework_root(artifact):
-    return next(root for root in ROOTS if artifact == root or artifact.startswith(root + "-"))
+    return next((root for root in ROOTS if artifact == root or artifact.startswith(root + "-")), None)
 
 
 def check_framework(artifact, dependency):
-    if dependency in ARTIFACTS and framework_root(artifact) != framework_root(dependency):
+    source = framework_root(artifact)
+    target = framework_root(dependency) if dependency in ARTIFACTS else None
+    if source and target and source != target:
         raise ReleaseError(f"{artifact} references another XAML framework: {dependency}")
 
 
@@ -163,6 +170,12 @@ def verify(root, release, fetch_upstream=False, require_tag=False, for_publish=F
     return commit
 
 
+def check_skottie_dependency(artifact, group, module):
+    if (artifact.startswith("skiko-skottie-winui") and group == GROUP
+            and module and module.startswith(("skiko-winui", "skiko-uwp", "winrt-"))):
+        raise ReleaseError(f"{artifact} must be framework-agnostic, found dependency on {module}")
+
+
 def validate_pom(data, release, artifact):
     try:
         pom = ET.fromstring(data)
@@ -188,6 +201,7 @@ def validate_pom(data, release, artifact):
         version = dependency.findtext("m:version", namespaces=XML_NS)
         if group == GROUP:
             check_framework(artifact, module)
+        check_skottie_dependency(artifact, group, module)
         if group == GROUP and module in ARTIFACTS and version != release.version:
             raise ReleaseError(f"POM {artifact} mixes skiko-winui release versions")
         if group == GROUP and module and module.startswith("winrt-"):
@@ -236,7 +250,7 @@ def bundle(root, release, repository, output, dry_run=False):
         pom_path = directory / f"{prefix}.pom"
         if not pom_path.is_file():
             raise ReleaseError(f"Missing POM: {pom_path}")
-        if artifact in KMP_ARTIFACTS and not (directory / f"{prefix}.module").is_file():
+        if (artifact in KMP_ROOTS or artifact in KMP_TARGETS) and not (directory / f"{prefix}.module").is_file():
             raise ReleaseError(f"Missing Gradle module metadata for {artifact}")
         dependencies = validate_pom(pom_path.read_bytes(), release, artifact)
         for module, version in dependencies.items():
@@ -271,30 +285,28 @@ def bundle(root, release, repository, output, dry_run=False):
                 component_module = artifact
                 if "url" in component:
                     # KMP target publications point back to the root component.
-                    component_module = framework_root(artifact)
+                    component_module = KMP_TARGETS.get(artifact)
                     expected_url = f"../../{component_module}/{release.version}/{component_module}-{release.version}.module"
-                    if artifact not in (component_module + "-jvm", component_module + "-mingw") or component["url"] != expected_url:
+                    if not component_module or component["url"] != expected_url:
                         raise ReleaseError(f"Gradle metadata {artifact} points to an unexpected root component")
                 if any(component.get(key) != value for key, value in
                        {"group": GROUP, "module": component_module, "version": release.version}.items()):
                     raise ReleaseError(f"Gradle metadata {artifact} has unexpected coordinates")
                 for variant in metadata.get("variants", []):
                     redirect = variant.get("available-at", {})
-                    if redirect.get("group") == GROUP and (
-                            redirect.get("module") not in ARTIFACTS
-                            or redirect.get("version") != release.version):
-                        raise ReleaseError(f"Gradle variant {variant.get('name')} redirects outside this release")
                     if redirect.get("group") == GROUP:
-                        module = redirect["module"]
+                        module = redirect.get("module")
                         check_framework(artifact, module)
-                        if artifact not in ROOTS or module not in (artifact + "-jvm", artifact + "-mingw"):
-                            raise ReleaseError(f"Unexpected Gradle redirect from {artifact} to {module}")
+                        if (KMP_TARGETS.get(module) != artifact
+                                or redirect.get("version") != release.version):
+                            raise ReleaseError(f"Gradle variant {variant.get('name')} redirects outside this release")
                         expected_url = f"../../{module}/{release.version}/{module}-{release.version}.module"
                         if redirect.get("url") != expected_url:
                             raise ReleaseError(f"Gradle variant {variant.get('name')} has an unexpected redirect URL")
                     for dependency in variant.get("dependencies", []):
                         if dependency.get("group") == GROUP:
                             check_framework(artifact, dependency.get("module"))
+                        check_skottie_dependency(artifact, dependency.get("group"), dependency.get("module"))
                         if (dependency.get("group") == GROUP and dependency.get("module") in ARTIFACTS
                                 and dependency.get("version", {}).get("requires") != release.version):
                             raise ReleaseError(f"Gradle variant {variant.get('name')} mixes skiko-winui release versions")

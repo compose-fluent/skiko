@@ -172,6 +172,8 @@ class ReleaseTests(unittest.TestCase):
         with zipfile.ZipFile(archive) as zipped:
             names = zipped.namelist()
             self.assertTrue(names)
+            for artifact in ("skiko-skottie-winui", "skiko-skottie-winui-jvm", "skiko-skottie-winui-mingw"):
+                self.assertTrue(any(f"/{artifact}/" in name and name.endswith(".module") for name in names))
             self.assertFalse(any("SNAPSHOT" in name or "maven-metadata.xml" in name for name in names))
             for name in names:
                 self.assertIn(f"/{self.release.version}/", name)
@@ -202,8 +204,9 @@ class ReleaseTests(unittest.TestCase):
 
     def test_uwp_requires_native_runtime_and_has_no_desktop_runtime(self):
         self.make_publications()
-        self.assertEqual(len(release_tool.ARTIFACTS), 10)
+        self.assertEqual(len(release_tool.ARTIFACTS), 13)
         self.assertIn("skiko-winui-runtime-windows-arm64", release_tool.ARTIFACTS)
+        self.assertIn("skiko-skottie-winui", release_tool.ARTIFACTS)
         self.assertNotIn("skiko-uwp-windows", release_tool.ARTIFACTS)
         self.assertNotIn("skiko-uwp-runtime-windows-arm64", release_tool.ARTIFACTS)
         next(self.artifact_directory("skiko-uwp-mingw-runtime").glob("*.pom")).unlink()
@@ -311,13 +314,41 @@ class ReleaseTests(unittest.TestCase):
 
     def test_accepts_kmp_target_metadata_pointing_to_root_component(self):
         self.make_publications()
-        for artifact in ("skiko-winui-jvm", "skiko-winui-mingw"):
+        for artifact, root in release_tool.KMP_TARGETS.items():
             path = next(self.artifact_directory(artifact).glob("*.module"))
             metadata = json.loads(path.read_text())
-            metadata["component"].update({"module": "skiko-winui",
-                "url": f"../../skiko-winui/{self.release.version}/skiko-winui-{self.release.version}.module"})
+            metadata["component"].update({"module": root,
+                "url": f"../../{root}/{self.release.version}/{root}-{self.release.version}.module"})
             path.write_text(json.dumps(metadata))
         self.bundle()
+
+    def test_rejects_skottie_target_pointing_to_core(self):
+        self.make_publications()
+        path = next(self.artifact_directory("skiko-skottie-winui-jvm").glob("*.module"))
+        metadata = json.loads(path.read_text())
+        metadata["component"].update({"module": "skiko-winui",
+            "url": f"../../skiko-winui/{self.release.version}/skiko-winui-{self.release.version}.module"})
+        path.write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(release_tool.ReleaseError, "unexpected root component"):
+            self.bundle()
+
+    def test_skottie_cannot_select_a_core_framework(self):
+        self.make_publications()
+        path = next(self.artifact_directory("skiko-skottie-winui-mingw").glob("*.module"))
+        metadata = json.loads(path.read_text())
+        metadata["variants"] = [{"dependencies": [{
+            "group": release_tool.GROUP, "module": "skiko-winui-mingw",
+            "version": {"requires": self.release.version},
+        }]}]
+        path.write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(release_tool.ReleaseError, "framework-agnostic"):
+            self.bundle()
+
+    def test_requires_skottie_native_metadata(self):
+        self.make_publications()
+        next(self.artifact_directory("skiko-skottie-winui-mingw").glob("*.module")).unlink()
+        with self.assertRaisesRegex(release_tool.ReleaseError, "Missing Gradle module metadata"):
+            self.bundle()
 
     def test_rejects_kmp_component_link_to_other_version(self):
         self.make_publications()

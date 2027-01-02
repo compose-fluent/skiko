@@ -24,4 +24,7 @@ include("docs")
 include("import-generator")
 include("test-utils")
 include("skiko-skottie")
+if (providers.gradleProperty("skiko.winui.enabled").orNull == "true") {
+    project(":skiko-skottie").buildFileName = "winui.gradle.kts"
+}
 include("skiko-graphite")

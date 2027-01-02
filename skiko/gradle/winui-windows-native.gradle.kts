@@ -175,6 +175,7 @@ fun skikoWinuiMainSources(): List<File> {
     val sourceRoots = listOf(
         skikoProjectFile("src/commonMain/cpp/common"),
         skikoProjectFile("src/jvmMain/cpp/common"),
+        skikoProjectFile("skiko-skottie/src/jvmMain/cpp/common"),
     ) + if (winuiIncludeTestHelpers.get()) {
         listOf(skikoProjectFile("src/jvmTest/cpp"))
     } else {
@@ -268,6 +269,7 @@ fun skikoWinuiNativeSourcesForMingwBridge(): List<File> {
     val sourceRoots = listOf(
         skikoProjectFile("src/commonMain/cpp/common"),
         skikoProjectFile("src/nativeJsMain/cpp"),
+        skikoProjectFile("skiko-skottie/src/nativeJsMain/cpp"),
     ) + if (winuiIncludeTestHelpers.get()) {
         listOf(skikoProjectFile("src/nativeJsTest/cpp"))
     } else {
@@ -393,6 +395,9 @@ fun skikoWinuiMainDefines(): List<String> = listOf(
 )
 
 fun skikoWinuiMainSkiaLibs(skiaLibDir: File): List<File> = listOf(
+    "skottie.lib",
+    "sksg.lib",
+    "jsonreader.lib",
     "skia.lib",
     "skia_ganesh_ext.lib",
     "skunicode_core.lib",
@@ -711,7 +716,7 @@ val compileWinuiMingwNativeWindowsX64 by tasks.registering {
 
                     "-I${winuiIndirectPointerNativeHeader.asFile.parentFile.absolutePath}",
                 ) +
-                    (if (uwp) listOf("-DSKIKO_UWP") else emptyList()) +
+                    (if (uwp) listOf("-DSKIKO_UWP", "-DSKIKO_WINUI_UWP") else emptyList()) +
                     mingwCppIncludes.flatMap { listOf("-isystem", it.absolutePath) } +
                     windowsSdkIncludes.flatMap { listOf("-idirafter", it.absolutePath) } +
                     listOf(
@@ -743,6 +748,7 @@ val compileWinuiMingwSkikoNativeWindowsX64 by tasks.registering {
     val sources = skikoWinuiNativeSourcesForMingwBridge()
     inputs.files(sources)
     inputs.dir(skikoProjectFile("src/commonMain/cpp/common/include"))
+    inputs.property("uwp", uwp)
     inputs.dir(skikoProjectFile("src/nativeJsMain/cpp"))
     inputs.dir(winuiNativeWindowsSkiaDirectory)
     outputs.file(winuiMingwSkikoNativeDllFile)
@@ -830,7 +836,11 @@ val compileWinuiMingwSkikoNativeWindowsX64 by tasks.registering {
                 appendLine("/alternatename:__std_remove_8=skiko_winui___std_remove_8")
                 objectFiles.forEach { appendLine(it.toResponseFilePath()) }
                 skikoWinuiMainSkiaLibs(skiaLibDir).forEach { appendLine(it.toResponseFilePath()) }
-                skikoWinuiMainSystemLibs().filterNot { uwp && it == "OpenGL32.lib" }.forEach { appendLine(it) }
+                // Resolve Skia's SystemParametersInfoW through the app API contract on UWP.
+                if (uwp) appendLine("WindowsApp.lib")
+                skikoWinuiMainSystemLibs()
+                    .filterNot { uwp && it in setOf("OpenGL32.lib", "User32.lib") }
+                    .forEach { appendLine(it) }
             }
         )
 
@@ -916,6 +926,7 @@ fun registerJvmSkiko(
     inputs.files(sources)
     inputs.dir(skikoProjectFile("src/commonMain/cpp/common/include"))
     inputs.dir(skikoProjectFile("src/jvmMain/cpp/common"))
+    inputs.dir(skikoProjectFile("skiko-skottie/src/jvmMain/cpp/common"))
     if (arch == "x64") dependsOnIncludedSkikoWindowsSkia()
     else if (!providers.gradleProperty("skiko.winui.windowsArm64SkiaDir").isPresent) {
         dependsOn("unzipSkiaReleaseWindowsArm64")
@@ -956,6 +967,7 @@ fun registerJvmSkiko(
             skikoProjectFile("src/commonMain/cpp/common/include"),
             skikoProjectFile("src/jvmMain/cpp/common"),
             skikoProjectFile("src/jvmMain/cpp/include"),
+            skikoProjectFile("skiko-skottie/src/jvmMain/cpp/common/skottie"),
         )
         val objectFiles = sources.map { source -> objectsDir.resolve(source.toWinuiObjectName()) }
         val compileResponseFiles = sources.zip(objectFiles).map { (source, obj) ->

@@ -165,7 +165,7 @@ jobs:
             sleep $((attempt * 30))
           done
 
-      - name: Build and verify WinUI and UWP publications
+      - name: Build and verify WinUI, UWP, and Skottie publications
         working-directory: compose-fluent-skiko
         shell: bash
         env:
@@ -175,8 +175,10 @@ jobs:
         run: |
           for uwp in false true; do
             arm64_flag=""
+            skottie_tests=":skiko:skiko-skottie:winuiMingwTest"
             if [ "$uwp" = "false" ]; then
               arm64_flag="-Pskiko.winui.publishArm64=true"
+              skottie_tests=":skiko:skiko-skottie:winuiJvmTest :skiko:skiko-skottie:winuiMingwTest"
             fi
             for attempt in 1 2 3; do
               gradle -p . --no-daemon --stacktrace --no-configuration-cache --refresh-dependencies --max-workers=1 \
@@ -192,6 +194,7 @@ jobs:
                 :skiko:checkWinuiAwtFreeBoundary \
                 :skiko:checkWinuiJvmApiClasspathBoundary \
                 :skiko:compileKotlinWinuiJvm :skiko:compileKotlinWinuiMingw \
+                $skottie_tests \
                 :skiko:publishSkikoWinuiToBuildRepo && break
               if [ "$attempt" = "3" ]; then
                 exit 1
@@ -215,7 +218,7 @@ jobs:
             "$repo/skiko-winui-jvm/$env:VERSION/skiko-winui-jvm-$env:VERSION.jar" `
             "$repo/skiko-uwp-jvm/$env:VERSION/skiko-uwp-jvm-$env:VERSION.jar"
 
-      - name: Publish skiko-winui snapshot
+      - name: Publish skiko-winui, skiko-uwp, and skiko-skottie-winui snapshot
         if: steps.release.outputs.channel == 'snapshot' && steps.release.outputs.publish == 'true'
         working-directory: compose-fluent-skiko
         shell: bash

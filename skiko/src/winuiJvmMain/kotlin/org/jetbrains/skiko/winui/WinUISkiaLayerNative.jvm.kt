@@ -107,6 +107,11 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
 
     override external fun compositionSurface(device: WinUINativePointer, interop: WinUINativePointer, uwp: Boolean): Long
 
+    override fun getHdrDisplayInfo(device: WinUINativePointer) =
+        readHdrDisplayInfo { values, name -> queryHdrDisplayInfo(device, values, name) }
+
+    private external fun queryHdrDisplayInfo(device: WinUINativePointer, values: FloatArray, name: CharArray): Boolean
+
     override external fun isHdrOutputSupported(device: WinUINativePointer): Boolean
 
     override external fun initSwapChain(

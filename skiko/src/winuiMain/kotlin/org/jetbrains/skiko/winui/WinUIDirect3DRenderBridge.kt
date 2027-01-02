@@ -27,6 +27,7 @@ internal interface WinUIDirect3DRenderBridge {
 
     fun compositionSurface(device: WinUINativePointer, interop: WinUINativePointer, uwp: Boolean): Long
 
+    fun getHdrDisplayInfo(device: WinUINativePointer): WinUIHdrDisplayInfo?
     fun isHdrOutputSupported(device: WinUINativePointer): Boolean
 
     fun initSwapChain(

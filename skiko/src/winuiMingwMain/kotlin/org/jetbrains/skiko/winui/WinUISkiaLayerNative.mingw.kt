@@ -2,6 +2,9 @@ package org.jetbrains.skiko.winui
 
 import org.jetbrains.skia.ExternalSymbolName
 import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import kotlin.native.internal.NativePtr
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.allocArray
@@ -49,6 +52,14 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
 
     override fun compositionSurface(device: WinUINativePointer, interop: WinUINativePointer, uwp: Boolean): Long =
         winuiCompositionSurface(device, interop, uwp)
+
+    override fun getHdrDisplayInfo(device: WinUINativePointer) = readHdrDisplayInfo { values, name ->
+        values.usePinned { data ->
+            name.usePinned { chars ->
+                winuiGetHdrDisplayInfo(device, data.addressOf(0).rawValue, chars.addressOf(0).rawValue)
+            }
+        }
+    }
 
     override fun isHdrOutputSupported(device: WinUINativePointer): Boolean =
         winuiIsHdrOutputSupported(device)
@@ -186,6 +197,9 @@ private external fun winuiCreateSwapChain(
 
 @ExternalSymbolName("skiko_winui_compositionSurface")
 private external fun winuiCompositionSurface(device: WinUINativePointer, interop: WinUINativePointer, uwp: Boolean): Long
+
+@ExternalSymbolName("skiko_winui_getHdrDisplayInfo")
+private external fun winuiGetHdrDisplayInfo(device: WinUINativePointer, values: NativePtr, name: NativePtr): Boolean
 
 @ExternalSymbolName("skiko_winui_isHdrOutputSupported")
 private external fun winuiIsHdrOutputSupported(device: WinUINativePointer): Boolean
