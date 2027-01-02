@@ -93,29 +93,43 @@ tasks.register<Jar>("skikoWinuiMingwJavadocJar") {
 
 tasks.register<Jar>("skikoWinuiWindowsRuntimeSourcesJar") {
     group = "build"
-    description = "Builds the skiko-winui Windows runtime sources jar for Maven publication."
+    description = "Builds the skiko-winui Windows x64 runtime sources jar for Maven publication."
     archiveBaseName.set("skiko-winui-windows")
     archiveClassifier.set("sources")
 }
 
 tasks.register<Jar>("skikoWinuiWindowsRuntimeJavadocJar") {
     group = "build"
-    description = "Builds an empty skiko-winui Windows runtime javadoc jar for Maven Central publication."
+    description = "Builds an empty skiko-winui Windows x64 runtime javadoc jar for Maven Central publication."
     archiveBaseName.set("skiko-winui-windows")
+    archiveClassifier.set("javadoc")
+}
+
+tasks.register<Jar>("skikoWinuiWindowsArm64RuntimeSourcesJar") {
+    group = "build"
+    description = "Builds the skiko-winui Windows ARM64 runtime sources jar for Maven publication."
+    archiveBaseName.set("skiko-winui-runtime-windows-arm64")
+    archiveClassifier.set("sources")
+}
+
+tasks.register<Jar>("skikoWinuiWindowsArm64RuntimeJavadocJar") {
+    group = "build"
+    description = "Builds an empty skiko-winui Windows ARM64 runtime javadoc jar for Maven Central publication."
+    archiveBaseName.set("skiko-winui-runtime-windows-arm64")
     archiveClassifier.set("javadoc")
 }
 
 tasks.register<Jar>("skikoWinuiMingwRuntimeSourcesJar") {
     group = "build"
     description = "Builds the skiko-winui mingw runtime sources jar for Maven publication."
-    archiveBaseName.set("skiko-winui-mingw-runtime")
+    archiveBaseName.set("${artifactBase}-mingw-runtime")
     archiveClassifier.set("sources")
 }
 
 tasks.register<Jar>("skikoWinuiMingwRuntimeJavadocJar") {
     group = "build"
     description = "Builds an empty skiko-winui mingw runtime javadoc jar for Maven Central publication."
-    archiveBaseName.set("skiko-winui-mingw-runtime")
+    archiveBaseName.set("${artifactBase}-mingw-runtime")
     archiveClassifier.set("javadoc")
 }
 
@@ -206,8 +220,8 @@ extensions.configure<PublishingExtension>("publishing") {
                 artifactId = runtimeArtifact
                 version = skikoVersion.get()
                 artifact(tasks.named<Jar>("${publication}Jar"))
-                artifact(tasks.named("skikoWinuiWindowsRuntimeSourcesJar"))
-                artifact(tasks.named("skikoWinuiWindowsRuntimeJavadocJar"))
+                artifact(tasks.named("${publication}SourcesJar"))
+                artifact(tasks.named("${publication}JavadocJar"))
                 pom {
                     configureUpstreamIdentity()
                     name.set("Skiko $frameworkName Windows $arch Runtime")
