@@ -10,23 +10,18 @@ internal class WinUISkiaAutomationPeer(
 ) : AutomationPeer() {
     private var cachedChildIds: List<Long> = emptyList()
     private var cachedChildren: MutableList<AutomationPeer?> = mutableListOf()
-    private val cachedPatterns = mutableMapOf<PatternInterface, WinUIAccessibilityAutomationPatternProvider>()
+    private val patterns = WinUIAutomationPatterns({ model }, { layer.accessibilityProvider }) { id ->
+        model.parentOf(id)?.let { providerFromPeer(layer.accessibilityPeer(it.nodeId)) }
+    }
 
     private val model: WinUIAccessibilityAutomationModel
         get() = layer.accessibilityAutomationModel
 
     private val node: WinUIAccessibilityAutomationNode?
-        get() = if (nodeId == null) model.root() else model.node(nodeId) ?: model.root()
+        get() = if (nodeId == null) model.root() else model.node(nodeId)
 
-    override fun getPatternCore(patternInterface: PatternInterface): Any? {
-        val currentNode = node ?: return null
-        if (patternInterface !in currentNode.patterns) return null
-        return cachedPatterns[patternInterface]?.takeIf { it.nodeId == currentNode.nodeId }
-            ?: WinUIAccessibilityAutomationPatternProvider(
-                nodeId = currentNode.nodeId,
-                pattern = patternInterface,
-            ).also { cachedPatterns[patternInterface] = it }
-    }
+    override fun getPatternCore(patternInterface: PatternInterface): Any? =
+        node?.let { patterns.get(it, patternInterface) }
 
     override fun getAutomationControlTypeCore(): AutomationControlType =
         node?.controlType ?: AutomationControlType.Custom

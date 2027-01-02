@@ -75,7 +75,12 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
         isLoaded = true
     }
 
-    override external fun chooseAdapter(adapterPriority: Int): WinUINativePointer
+    override external fun isDeviceLost(device: WinUINativePointer): Boolean
+
+    override fun chooseAdapter(adapterPriority: Int): WinUINativePointer =
+        chooseNativeAdapter(if (java.lang.Boolean.getBoolean("skiko.winui.forceWarp")) WINUI_WARP_ADAPTER else adapterPriority)
+
+    private external fun chooseNativeAdapter(adapterPriority: Int): WinUINativePointer
 
     override external fun createDirectXDevice(
         adapter: WinUINativePointer,

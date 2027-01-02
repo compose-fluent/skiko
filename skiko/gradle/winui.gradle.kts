@@ -42,7 +42,7 @@ apply<KotlinWindowsToolkitPlugin>()
 val uwp = providers.gradleProperty("skiko.winui.uwp").orNull == "true"
 val xamlSources = if (uwp) "src/uwpMain/kotlin" else "src/winui3Main/kotlin"
 // Kotlin/WinRT scans the direct superclass imports before the Kotlin compiler resolves
-// aliases. Keep one implementation of the two authored classes with explicit imports.
+// aliases. Keep one implementation of the authored classes with explicit imports.
 val authoredSources = files("src/winuiXaml/kotlin")
 if (uwp) {
     val prepareUwpAuthoring = tasks.register<Sync>("prepareUwpAuthoring") {
@@ -210,6 +210,13 @@ val winuiProjectionTypes = listOf(
     "Microsoft.UI.Xaml.Media.CompositionTarget",
     "Microsoft.UI.Xaml.Media.MicaBackdrop",
     "Microsoft.UI.Xaml.Automation.AutomationProperties",
+    "Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider",
+    "Microsoft.UI.Xaml.Automation.Provider.IValueProvider",
+    "Microsoft.UI.Xaml.Automation.Provider.IToggleProvider",
+    "Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider",
+    "Microsoft.UI.Xaml.Automation.Provider.IExpandCollapseProvider",
+    "Microsoft.UI.Xaml.Automation.Provider.ISelectionItemProvider",
+    "Microsoft.UI.Xaml.Automation.Provider.IScrollProvider",
     "Microsoft.UI.Xaml.Automation.Peers.AutomationControlType",
     "Microsoft.UI.Xaml.Automation.Peers.AutomationEvents",
     "Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting",

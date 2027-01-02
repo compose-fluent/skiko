@@ -1,6 +1,11 @@
 package org.jetbrains.skiko.winui
 
+import io.github.composefluent.winrt.runtime.ComWrappersSupport
+import io.github.composefluent.winrt.runtime.Guid
+import io.github.composefluent.winrt.runtime.IUnknownReference
 import io.github.composefluent.winrt.runtime.IWinRTObject
+import io.github.composefluent.winrt.runtime.InternalWinRTApi
+import io.github.composefluent.winrt.runtime.acquireInterfaceReference
 import io.github.composefluent.winrt.runtime.WinAppHostConfiguration
 import io.github.composefluent.winrt.runtime.WinAppPackageIdentity
 import io.github.composefluent.winrt.runtime.WinAppHostScope
@@ -21,6 +26,14 @@ import microsoft.ui.xaml.automation.peers.AutomationNavigationDirection
 import microsoft.ui.xaml.automation.peers.AutomationStructureChangeType
 import microsoft.ui.xaml.automation.peers.FrameworkElementAutomationPeer
 import microsoft.ui.xaml.automation.peers.PatternInterface
+import microsoft.ui.xaml.automation.ScrollAmount
+import microsoft.ui.xaml.automation.provider.IExpandCollapseProvider
+import microsoft.ui.xaml.automation.provider.IInvokeProvider
+import microsoft.ui.xaml.automation.provider.IRangeValueProvider
+import microsoft.ui.xaml.automation.provider.IScrollProvider
+import microsoft.ui.xaml.automation.provider.ISelectionItemProvider
+import microsoft.ui.xaml.automation.provider.IToggleProvider
+import microsoft.ui.xaml.automation.provider.IValueProvider
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PixelGeometry
@@ -154,7 +167,7 @@ private class SmokeSession(
             throw exception
         }
         println("skiko-winui-smoke: layer created")
-        verifyFrameCanvasIsolation(skiaLayer as WinUISkiaLayer)
+        verifyFrameCanvasIsolation(skiaLayer)
         verifySkiaLayerSurfaceApi(skiaLayer)
         if (options.verifyInputHandler) {
             verifyInputHandlerApi(skiaLayer)
@@ -277,6 +290,7 @@ private class SmokeSession(
             return listOf(sprite, brush, checkNotNull(brush.surface) as IWinRTObject)
         }
         var initialObjects = emptyList<IWinRTObject>()
+        var removed: WinUIDirect3DInterop? = null
         var stage = 0
         var pacedVersion = 0L
         var ticks = 0
@@ -308,6 +322,20 @@ private class SmokeSession(
                     1 -> {
                         if (renderCount < 1) {
                             return@tickHandler
+                        }
+                        if (skiaLayer is WinUISkiaLayer && System.getenv("SKIKO_WINUI_TEST_DEVICE_LOSS") == "1") {
+                            val current = checkNotNull(skiaLayer.direct3DInterop)
+                            val previous = removed
+                            if (previous == null) {
+                                removed = current
+                                removeTestDevice(current.devicePtr)
+                                skiaLayer.needRender(throttledToVsync = false)
+                                return@tickHandler
+                            }
+                            if (previous === current) return@tickHandler
+                            check(!previous.isValid && previous.directContext.isClosed)
+                            check(current.isValid && current.directContext !== previous.directContext)
+                            println("skiko-winui-smoke: recovered removed D3D12 device")
                         }
                         initialObjects = compositionObjects()
                         println("skiko-winui-smoke: resize panel")
@@ -370,7 +398,7 @@ private class SmokeSession(
                         val diagnostics = skiaLayer.renderDiagnostics
                         if (diagnostics.renderVersion == pacedVersion) return@tickHandler
                         check(diagnostics.lastPlatformResult?.throttledToVsync == true)
-                        check(diagnostics.lastPlatformResult?.swapChainCreated == false)
+                        check(!diagnostics.lastPlatformResult.swapChainCreated)
                         // Exercise both buffers and reuse them without a resize or CPU sync.
                         if (stage < 8) {
                             pacedVersion = diagnostics.renderVersion
@@ -688,14 +716,6 @@ private class SmokeSession(
             check(PatternInterface.Invoke in buttonPeer.patterns) {
                 "Expected automation model to expose Invoke pattern for clickable nodes."
             }
-            check(
-                automationModel.patternProvider(
-                    SmokeAccessibilityProvider.BUTTON_ID,
-                    PatternInterface.Invoke,
-                )?.nodeId == SmokeAccessibilityProvider.BUTTON_ID
-            ) {
-                "Expected automation model to return a pattern provider for supported patterns."
-            }
             check(automationModel.childrenOf(SmokeAccessibilityProvider.ROOT_ID).map { it.nodeId }.contains(SmokeAccessibilityProvider.EXTRA_ID)) {
                 "Expected automation model children to reflect the current snapshot."
             }
@@ -769,6 +789,61 @@ private class SmokeSession(
         println("skiko-winui-smoke: SkiaLayer surface api verified")
     }
 
+    @OptIn(InternalWinRTApi::class)
+    private fun verifyAutomationPatterns(layer: WinUISkiaLayer) {
+        // Force a real QueryInterface and vtable call even when Kotlin/WinRT unwraps our own object.
+        fun AutomationPeer.withPattern(pattern: PatternInterface, iid: Guid, call: (IUnknownReference) -> Unit) {
+            val result = checkNotNull(getPattern(pattern))
+            ComWrappersSupport.createCCWForObject(result).use { reference ->
+                call(acquireInterfaceReference(reference, iid))
+            }
+        }
+
+        val provider = layer.accessibilityProvider as SmokeAccessibilityProvider
+        val button = layer.accessibilityPeer(SmokeAccessibilityProvider.BUTTON_ID)
+        val text = layer.accessibilityPeer(SmokeAccessibilityProvider.TEXT_ID)
+        button.withPattern(PatternInterface.Invoke, IInvokeProvider.IID) {
+            IInvokeProvider.wrap(it).invoke()
+        }
+        button.withPattern(PatternInterface.Toggle, IToggleProvider.IID) {
+            IToggleProvider.wrap(it).toggle()
+        }
+        button.withPattern(PatternInterface.ExpandCollapse, IExpandCollapseProvider.IID) {
+            IExpandCollapseProvider.wrap(it).apply {
+                expand()
+                collapse()
+            }
+        }
+        button.withPattern(PatternInterface.RangeValue, IRangeValueProvider.IID) {
+            IRangeValueProvider.wrap(it).setValue(1.0)
+        }
+        button.withPattern(PatternInterface.SelectionItem, ISelectionItemProvider.IID) {
+            ISelectionItemProvider.wrap(it).apply {
+                check(isSelected)
+                removeFromSelection()
+            }
+        }
+        text.withPattern(PatternInterface.Value, IValueProvider.IID) {
+            IValueProvider.wrap(it).apply {
+                check(!isReadOnly && value == "updated text")
+                setValue("new text")
+            }
+        }
+        button.withPattern(PatternInterface.Scroll, IScrollProvider.IID) {
+            IScrollProvider.wrap(it).apply {
+                setScrollPercent(-1.0, 25.0)
+                scroll(ScrollAmount.NoAmount, ScrollAmount.SmallIncrement)
+                check(verticalScrollPercent == 26.0)
+            }
+        }
+        check(provider.performedActions == listOf(
+            WinUIAccessibilityAction.CLICK, WinUIAccessibilityAction.CLICK,
+            WinUIAccessibilityAction.EXPAND, WinUIAccessibilityAction.COLLAPSE,
+            WinUIAccessibilityAction.INCREMENT, WinUIAccessibilityAction.CLICK, WinUIAccessibilityAction.SET_TEXT,
+        ))
+    }
+
+    @Suppress("DEPRECATION") // Exercise the legacy GetPeerFromPoint override.
     private fun verifyAutomationPeer(skiaLayer: WinUISkiaLayer) {
         println("skiko-winui-smoke: verify automation peer")
         skiaLayer.accessibilityProvider = SmokeAccessibilityProvider().also { provider ->
@@ -836,8 +911,8 @@ private class SmokeSession(
 
         val invokePattern = firstChild.getPattern(PatternInterface.Invoke)
             ?: error("Expected the button's Invoke pattern.")
-        val textPattern = nextSibling.getPattern(PatternInterface.Text)
-            ?: error("Expected the text node's Text pattern.")
+        verifyAutomationPatterns(skiaLayer)
+        val textPattern = checkNotNull(nextSibling.getPattern(PatternInterface.Value))
         check(firstChild.getPattern(PatternInterface.Value) == null) {
             "Expected unsupported patterns to return null."
         }
@@ -845,8 +920,8 @@ private class SmokeSession(
             check(firstChild.getPattern(PatternInterface.Invoke) === invokePattern) {
                 "Repeated Invoke queries must preserve the authored pattern provider."
             }
-            check(nextSibling.getPattern(PatternInterface.Text) === textPattern) {
-                "Repeated Text queries must preserve the authored pattern provider."
+            check(nextSibling.getPattern(PatternInterface.Value) === textPattern) {
+                "Repeated Value queries must preserve the authored pattern provider."
             }
             val repeatedChildren = checkNotNull(rootPeer.getChildren()).map { checkNotNull(it) }
             check(repeatedChildren.size == children.size && children.indices.all { index ->
@@ -897,7 +972,14 @@ private class SmokeSession(
     }
 }
 
-private class SmokeAccessibilityProvider : WinUIAccessibilityProvider {
+private class SmokeAccessibilityProvider : WinUIAccessibilityPatternProvider {
+    var scrollPosition = 0.0
+    override fun scroll(nodeId: Long) = if (nodeId == BUTTON_ID) WinUIAccessibilityScroll(
+        verticalPercent = scrollPosition,
+        scroll = { _, _ -> scrollPosition += 1 },
+        setScrollPercent = { _, vertical -> scrollPosition = vertical },
+    ) else null
+
     var performedActions = emptyList<WinUIAccessibilityAction>()
         private set
     var textValue = "initial text"
@@ -939,9 +1021,16 @@ private class SmokeAccessibilityProvider : WinUIAccessibilityProvider {
                 state = WinUIAccessibilityState(
                     focusable = true,
                     focused = focusedNodeId == BUTTON_ID,
+                    checked = true,
+                    expanded = false,
+                    selected = true,
                 ),
                 actions = setOf(
                     WinUIAccessibilityAction.CLICK,
+                    WinUIAccessibilityAction.EXPAND,
+                    WinUIAccessibilityAction.COLLAPSE,
+                    WinUIAccessibilityAction.INCREMENT,
+                    WinUIAccessibilityAction.DECREMENT,
                     WinUIAccessibilityAction.FOCUS,
                 ),
             ),
@@ -957,7 +1046,7 @@ private class SmokeAccessibilityProvider : WinUIAccessibilityProvider {
                     focused = focusedNodeId == TEXT_ID,
                 ),
                 value = textValue,
-                actions = setOf(WinUIAccessibilityAction.FOCUS),
+                actions = setOf(WinUIAccessibilityAction.FOCUS, WinUIAccessibilityAction.SET_TEXT),
             ),
             if (includeExtraNode) {
                 WinUIAccessibilityNode(

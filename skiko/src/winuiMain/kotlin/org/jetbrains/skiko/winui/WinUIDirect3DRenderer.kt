@@ -17,7 +17,7 @@ internal class WinUIDirect3DRenderer(
     private var device: WinUINativePointer = WinUINullPointer
     private var shared: WinUISharedDirect3D? = null
     private var context: DirectContext? = null
-    private var interop: Interop? = null
+    private var interop: WinUISharedDirect3D.Interop? = null
     private var surfaces = arrayOfNulls<Surface>(bufferCount)
     private var renderTargets = arrayOfNulls<BackendRenderTarget>(bufferCount)
     private var isSwapChainInitialized = false
@@ -36,7 +36,24 @@ internal class WinUIDirect3DRenderer(
         throttledToVsync: Boolean,
     ): WinUIPlatformRenderResult {
         check(!isDisposed) { "WinUISkiaLayer is disposed" }
+        return recoverDeviceLoss(
+            isLost = { device != WinUINullPointer && (shared?.lost == true || bridge.isDeviceLost(device)) },
+            discard = { checkNotNull(shared).invalidate(device) },
+        ) {
+            renderFrame(width, height, contentScale, throttledToVsync)
+        }
+    }
+
+    private fun renderFrame(
+        width: Int,
+        height: Int,
+        contentScale: Float,
+        throttledToVsync: Boolean,
+    ): WinUIPlatformRenderResult {
         ensureDevice()
+        if (shared?.lost == true || bridge.isDeviceLost(device)) {
+            throw WinUIRenderException("D3D12 device lost")
+        }
         if (isSwapChainInitialized && transparent != layer.transparency) {
             disposeSurfaces()
             finishGpuWork()
@@ -94,18 +111,32 @@ internal class WinUIDirect3DRenderer(
         }
         isDisposed = true
         try {
-            binding.close()
+            if (device != WinUINullPointer && bridge.isDeviceLost(device)) shared?.invalidate(device)
+        } finally {
+            try {
+                binding.close()
+            } finally {
+                resetDevice()
+            }
+        }
+    }
+
+    private fun discardLostDevice(scheduleRedraw: Boolean) {
+        try {
+            if (!isDisposed) binding.discardBrush()
         } finally {
             resetDevice()
         }
+        if (scheduleRedraw && !isDisposed) layer.needRender(throttledToVsync = false)
     }
 
     private fun ensureDevice() {
         if (device != WinUINullPointer) {
             return
         }
-        val (sharedDevice, nativeDevice) = WinUISharedDirect3D.acquire(bridge) {
-            val adapter = bridge.chooseAdapter(adapterPriority = 0)
+        val (sharedDevice, nativeDevice) = WinUISharedDirect3D.acquire(bridge, ::discardLostDevice) {
+            val forceWarp = winuiEnvironmentVariable("SKIKO_WINUI_FORCE_WARP")
+            val adapter = bridge.chooseAdapter(if (forceWarp == "1" || forceWarp.toBoolean()) WINUI_WARP_ADAPTER else 0)
             if (adapter == WinUINullPointer) {
                 throw WinUIRenderException(bridge.failureMessage("Failed to choose DirectX12 adapter for WinUI composition."))
             }
@@ -141,27 +172,12 @@ internal class WinUIDirect3DRenderer(
             binding.unbind()
             throw failure
         }
-        if (interop != null) return
-        interop = context?.let { context ->
-            Interop(
-                directContext = context,
-                devicePtr = bridge.getDevicePtr(device),
-                queuePtr = bridge.getQueuePtr(device),
-            )
-        }
+        if (interop == null) interop = checkNotNull(shared).Interop(device)
     }
 
     /** The GPU objects of the current device, once the first frame created them. */
     val direct3DInterop: WinUIDirect3DInterop?
-        get() = interop
-
-    private class Interop(
-        override val directContext: DirectContext,
-        override val devicePtr: Long,
-        override val queuePtr: Long,
-    ) : WinUIDirect3DInterop {
-        override var isValid: Boolean = true
-    }
+        get() = interop?.takeIf { it.isValid }
 
     private fun createSurfaces(width: Int, height: Int) {
         val context = context ?: return
@@ -242,18 +258,23 @@ internal class WinUIDirect3DRenderer(
             lastHeight = 0
             return
         }
-        disposeSurfaces()
-        finishGpuWork()
-        bridge.releaseBufferResources(device)
-        interop?.isValid = false
+        interop?.released = true
         interop = null
+        disposeSurfaces()
+        if (shared?.lost != true) finishGpuWork()
+        bridge.releaseBufferResources(device)
         // The context belongs to the device that the layers of this thread share: the last layer
         // closes it.
         context = null
-        shared?.release(device)
-        shared = null
-        bridge.disposeDevice(device)
+        val previous = device
         device = WinUINullPointer
+        val owner = shared
+        shared = null
+        try {
+            owner?.release(previous)
+        } finally {
+            bridge.disposeDevice(previous)
+        }
         isSwapChainInitialized = false
         lastWidth = 0
         lastHeight = 0
@@ -267,4 +288,22 @@ internal class WinUIDirect3DRenderer(
 private fun WinUIDirect3DRenderBridge.failureMessage(fallback: String): String {
     val lastError = getLastErrorMessage()
     return if (lastError.isBlank()) fallback else "$fallback $lastError"
+}
+
+/** Two retries per frame. Always release the final failed generation too. */
+internal inline fun <T> recoverDeviceLoss(
+    isLost: () -> Boolean,
+    discard: () -> Unit,
+    render: () -> T,
+): T {
+    var retries = 0
+    while (true) {
+        try {
+            return render()
+        } catch (failure: Throwable) {
+            if (!isLost()) throw failure
+            discard()
+            if (++retries > 2) throw WinUIRenderException("D3D12 device recovery exhausted", failure)
+        }
+    }
 }

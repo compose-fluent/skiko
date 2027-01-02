@@ -9,7 +9,7 @@ import org.jetbrains.skia.DirectContext
  * `Surface.makeFromBackendRenderTarget`, so Compose can draw them without a copy.
  *
  * The objects belong to the layer. They exist from the first rendered frame until the layer is
- * closed (see [WinUISkiaLayer.direct3DInterop]); after that [isValid] is false and nothing here may
+ * closed or its device is lost (see [WinUISkiaLayer.direct3DInterop]); after that [isValid] is false and nothing here may
  * be used. Pointers carry no reference of their own. Everything, Skia resources included, must be
  * used on the layer's UI thread, between frames or inside the render delegate.
  */
