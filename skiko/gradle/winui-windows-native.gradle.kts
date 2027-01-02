@@ -51,7 +51,6 @@ val skikoWinuiWindowsRuntimeDir = layout.buildDirectory.dir("generated/skikoWinu
 val skikoWinuiWindowsRuntimeDllName = "skiko-windows-x64.dll"
 val skikoWinuiWindowsRuntimeIcuName = "icudtl.dat"
 val winuiSkikoWindowsOutputDir = layout.buildDirectory.dir("native/skikoWinui/windowsX64")
-val winuiSkikoWindowsObjectsDir = winuiSkikoWindowsOutputDir.map { it.dir("obj") }
 val winuiSkikoWindowsDllFile = winuiSkikoWindowsOutputDir.map { it.file(skikoWinuiWindowsRuntimeDllName) }
 val winuiSkikoWindowsCompatSource = layout.projectDirectory.file("src/winuiJvmMain/cpp/windows/msvcStlCompat.cc")
 val skikoProjectDir = layout.projectDirectory.asFile
@@ -512,7 +511,20 @@ tasks.register("runWinuiIndirectPointerNativeTests") {
     }
 }
 
-tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
+fun jvmVcvars(arch: String): File {
+    if (arch == "x64") return vcvars64Bat()
+    val script = if (System.getProperty("os.arch").lowercase() in listOf("aarch64", "arm64"))
+        "vcvarsarm64.bat" else "vcvarsamd64_arm64.bat"
+    return vcvars64Bat().resolveSibling(script).also {
+        if (!it.isFile) throw GradleException("Install MSVC ARM64 build tools: missing $it")
+    }
+}
+
+fun registerJvmHelper(
+    suffix: String,
+    arch: String,
+    output: Provider<Directory>,
+) = tasks.register<Exec>("compileWinuiJvmNativeWindows$suffix") {
     group = "build"
     description = "Compiles the skiko-winui JVM Windows native helper without using Skiko AWT native sources."
 
@@ -523,23 +535,16 @@ tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
     )
     inputs.files(nativeSources)
     inputs.file(winuiIndirectPointerNativeHeader)
-    outputs.file(winuiJvmNativeOutputDir.map { it.file("skiko-winui.dll") })
+    outputs.file(output.map { it.file("skiko-winui.dll") })
 
-    onlyIf {
-        val output = winuiJvmNativeOutputDir.get().asFile.resolve("skiko-winui.dll")
-        isWindowsHost && (
-            !output.isFile ||
-                nativeSources.any { source -> source.lastModified() > output.lastModified() } ||
-                winuiIndirectPointerNativeHeader.asFile.lastModified() > output.lastModified()
-            )
-    }
+    onlyIf { isWindowsHost }
 
     doFirst {
         val jdkHome = File(System.getProperty("java.home"))
-        val outputDir = winuiJvmNativeOutputDir.get().asFile
+        val outputDir = output.get().asFile
         val outputDll = outputDir.resolve("skiko-winui.dll")
         val outputLib = outputDir.resolve("skiko-winui.lib")
-        val vcvars64 = vcvars64Bat()
+        val vcvars = jvmVcvars(arch)
 
         outputDir.mkdirs()
         val objectFiles = nativeSources.map { source ->
@@ -567,6 +572,7 @@ tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
             "link.exe",
             "/NOLOGO",
             "/DLL",
+            "/MACHINE:$arch",
             "/OPT:REF",
             "/OPT:ICF",
             "/OUT:\"$outputDll\"",
@@ -583,12 +589,16 @@ tasks.register<Exec>("compileWinuiJvmNativeWindowsX64") {
         commandLine(
             "cmd.exe",
             "/c",
-            "call \"$vcvars64\" >nul && " +
+            "call \"$vcvars\" >nul && " +
                 compileCommands.joinToString(" && ") +
                 " && $linkCommand"
         )
     }
 }
+
+registerJvmHelper("X64", "x64", winuiJvmNativeOutputDir)
+val armHelperDir = layout.buildDirectory.dir("native/winuiJvm/windowsArm64")
+val armHelper = registerJvmHelper("Arm64", "arm64", armHelperDir)
 
 val copyWinuiJvmNativeWindowsX64 by tasks.registering(Copy::class) {
     group = "build"
@@ -893,7 +903,12 @@ val compileWinuiMingwSkikoNativeWindowsX64 by tasks.registering {
     }
 }
 
-val compileWinuiSkikoWindowsX64 by tasks.registering {
+fun registerJvmSkiko(
+    suffix: String,
+    arch: String,
+    skia: Provider<File>,
+    output: Provider<Directory>,
+) = tasks.register("compileWinuiSkikoWindows$suffix") {
     group = "build"
     description = "Builds the AWT-free skiko-winui Windows JVM Skiko native runtime DLL."
 
@@ -901,30 +916,33 @@ val compileWinuiSkikoWindowsX64 by tasks.registering {
     inputs.files(sources)
     inputs.dir(skikoProjectFile("src/commonMain/cpp/common/include"))
     inputs.dir(skikoProjectFile("src/jvmMain/cpp/common"))
-    inputs.dir(winuiNativeWindowsSkiaDirectory)
-    outputs.file(winuiSkikoWindowsDllFile)
+    if (arch == "x64") dependsOnIncludedSkikoWindowsSkia()
+    else if (!providers.gradleProperty("skiko.winui.windowsArm64SkiaDir").isPresent) {
+        dependsOn("unzipSkiaReleaseWindowsArm64")
+    }
+    inputs.dir(skia)
+    val dllFile = output.map { it.file("skiko-windows-$arch.dll") }
+    outputs.file(dllFile)
 
     onlyIf {
         isWindowsHost
     }
-    dependsOnIncludedSkikoWindowsSkia()
 
     doLast {
-        val skiaDir = defaultWindowsSkiaDir()
-            ?: throw GradleException("Skia Windows Release-x64 dependency was not found under skiko/dependencies/skia.")
-        val skiaLibDir = skiaDir.resolve("out/Release-windows-x64")
+        val skiaDir = skia.get()
+        val skiaLibDir = skiaDir.resolve("out/Release-windows-$arch")
         val missingLibs = skikoWinuiMainSkiaLibs(skiaLibDir).filterNot(File::isFile)
         if (missingLibs.isNotEmpty()) {
             throw GradleException("Missing Skia libraries:\n${missingLibs.joinToString("\n")}")
         }
 
         val jdkHome = File(System.getProperty("java.home"))
-        val vcvars64 = vcvars64Bat()
+        val vcvars = jvmVcvars(arch)
 
-        val outputDir = winuiSkikoWindowsOutputDir.get().asFile
-        val objectsDir = winuiSkikoWindowsObjectsDir.get().asFile
-        val dll = winuiSkikoWindowsDllFile.get().asFile
-        val importLib = outputDir.resolve("skiko-windows-x64.lib")
+        val outputDir = output.get().asFile
+        val objectsDir = outputDir.resolve("obj")
+        val dll = dllFile.get().asFile
+        val importLib = outputDir.resolve("skiko-windows-$arch.lib")
         val batchFile = outputDir.resolve("compile-skiko-winui-windows.cmd")
         val logFile = outputDir.resolve("compile-skiko-winui-windows.log")
         val setupLogFile = outputDir.resolve("compile-skiko-winui-windows-setup.log")
@@ -966,6 +984,7 @@ val compileWinuiSkikoWindowsX64 by tasks.registering {
             buildString {
                 appendLine("/NOLOGO")
                 appendLine("/DLL")
+                appendLine("/MACHINE:$arch")
                 appendLine("/DEBUG")
                 appendLine("/OPT:REF")
                 appendLine("/OPT:ICF")
@@ -991,11 +1010,14 @@ val compileWinuiSkikoWindowsX64 by tasks.registering {
                 appendLine("set \"SETUP_LOG=${setupLogFile.toCommandLinePath()}\"")
                 appendLine("echo Starting WinUI Skiko native build > \"%LOG%\"")
                 appendLine("echo Initializing MSVC environment > \"%SETUP_LOG%\"")
-                appendLine("call ${vcvars64.toResponseFilePath()} >> \"%SETUP_LOG%\" 2>&1 || goto :fail")
-                appendLine("where clang-cl.exe >> \"%LOG%\" 2>&1 && set \"CL_CMD=clang-cl.exe\"")
+                appendLine("call ${vcvars.toResponseFilePath()} >> \"%SETUP_LOG%\" 2>&1 || goto :fail")
+                // clang-cl on PATH may default to the x64 host even after vcvarsamd64_arm64.
+                if (arch == "arm64") appendLine("set \"CL_CMD=cl.exe\"")
+                else appendLine("where clang-cl.exe >> \"%LOG%\" 2>&1 && set \"CL_CMD=clang-cl.exe\"")
                 appendLine("if not defined CL_CMD where cl.exe >> \"%LOG%\" 2>&1 && set \"CL_CMD=cl.exe\"")
                 appendLine("if not defined CL_CMD goto :fail")
-                appendLine("where lld-link.exe >> \"%LOG%\" 2>&1 && set \"LINK_CMD=lld-link.exe\"")
+                if (arch == "arm64") appendLine("set \"LINK_CMD=link.exe\"")
+                else appendLine("where lld-link.exe >> \"%LOG%\" 2>&1 && set \"LINK_CMD=lld-link.exe\"")
                 appendLine("if not defined LINK_CMD where link.exe >> \"%LOG%\" 2>&1 && set \"LINK_CMD=link.exe\"")
                 appendLine("if not defined LINK_CMD goto :fail")
                 appendLine("echo Using compiler %CL_CMD% >> \"%LOG%\"")
@@ -1056,6 +1078,38 @@ val compileWinuiSkikoWindowsX64 by tasks.registering {
             )
             throw GradleException("WinUI-owned Skiko Windows runtime compilation failed with exit code $exitCode.")
         }
+    }
+}
+
+val compileWinuiSkikoWindowsX64 = registerJvmSkiko("X64", "x64", winuiNativeWindowsSkiaDirectory, winuiSkikoWindowsOutputDir)
+val armSkia = providers.gradleProperty("skiko.winui.windowsArm64SkiaDir")
+    .map { rootProject.file(it) }
+    .orElse(tasks.named<Copy>("unzipSkiaReleaseWindowsArm64").map { it.destinationDir })
+val armOutput = layout.buildDirectory.dir("native/skikoWinui/windowsArm64")
+val armSkiko = registerJvmSkiko("Arm64", "arm64", armSkia, armOutput)
+
+val armChecksum = layout.buildDirectory.file("generated/winuiArm64/skiko-windows-arm64.dll.sha256")
+val armDll = armOutput.map { it.file("skiko-windows-arm64.dll") }
+val checksumArmRuntime = tasks.register("checksumWinuiWindowsArm64Runtime") {
+    dependsOn(armSkiko)
+    inputs.file(armDll)
+    outputs.file(armChecksum)
+    doLast {
+        armChecksum.get().asFile.writeText(sha256(armDll.get().asFile) + "\n")
+    }
+}
+
+tasks.register<Jar>("skikoWinuiWindowsArm64RuntimeJar") {
+    group = "build"
+    description = "Packages both ARM64 DLLs and ICU for winui-jvm."
+    dependsOn(armHelper, armSkiko)
+    archiveBaseName.set("skiko-winui-runtime-windows-arm64")
+    dependsOn(checksumArmRuntime)
+    from(armDll)
+    from(armChecksum)
+    from(armSkia.map { it.resolve("out/Release-windows-arm64/icudtl.dat") })
+    from(armHelperDir.map { it.file("skiko-winui.dll") }) {
+        into("org/jetbrains/skiko/winui/native/windows-arm64")
     }
 }
 

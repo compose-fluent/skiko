@@ -38,6 +38,21 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
     override fun getQueuePtr(device: WinUINativePointer): WinUINativePointer =
         winuiGetQueuePtr(device)
 
+    override fun createSwapChain(
+        device: WinUINativePointer,
+        width: Int,
+        height: Int,
+        transparent: Boolean,
+        format: Int,
+    ): Boolean =
+        winuiCreateSwapChain(device, width, height, transparent, format)
+
+    override fun compositionSurface(device: WinUINativePointer, interop: WinUINativePointer, uwp: Boolean): Long =
+        winuiCompositionSurface(device, interop, uwp)
+
+    override fun isHdrOutputSupported(device: WinUINativePointer): Boolean =
+        winuiIsHdrOutputSupported(device)
+
     override fun initSwapChain(
         device: WinUINativePointer,
         width: Int,
@@ -159,6 +174,21 @@ private external fun winuiGetDevicePtr(device: WinUINativePointer): WinUINativeP
 
 @ExternalSymbolName("skiko_winui_getQueuePtr")
 private external fun winuiGetQueuePtr(device: WinUINativePointer): WinUINativePointer
+
+@ExternalSymbolName("skiko_winui_createSwapChain")
+private external fun winuiCreateSwapChain(
+    device: WinUINativePointer,
+    width: Int,
+    height: Int,
+    transparent: Boolean,
+    format: Int,
+): Boolean
+
+@ExternalSymbolName("skiko_winui_compositionSurface")
+private external fun winuiCompositionSurface(device: WinUINativePointer, interop: WinUINativePointer, uwp: Boolean): Long
+
+@ExternalSymbolName("skiko_winui_isHdrOutputSupported")
+private external fun winuiIsHdrOutputSupported(device: WinUINativePointer): Boolean
 
 @ExternalSymbolName("skiko_winui_initSwapChain")
 private external fun winuiInitSwapChain(

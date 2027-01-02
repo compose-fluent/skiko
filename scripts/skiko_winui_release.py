@@ -29,6 +29,7 @@ CENTRAL = "https://central.sonatype.com/api/v1/publisher"
 GROUP = "io.github.compose-fluent"
 ARTIFACTS = (
     "skiko-winui", "skiko-winui-jvm", "skiko-winui-windows",
+    "skiko-winui-runtime-windows-arm64",
     "skiko-winui-mingw", "skiko-winui-mingw-runtime",
 )
 HASH_SUFFIXES = (".md5", ".sha1", ".sha256", ".sha512")

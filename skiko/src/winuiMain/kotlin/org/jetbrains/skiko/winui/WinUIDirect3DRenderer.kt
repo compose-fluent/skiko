@@ -1,10 +1,8 @@
 package org.jetbrains.skiko.winui
 
 import org.jetbrains.skia.BackendRenderTarget
-import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.DirectContext
 import org.jetbrains.skia.Surface
-import org.jetbrains.skia.SurfaceColorFormat
 import org.jetbrains.skia.SurfaceOrigin
 import kotlin.time.TimeSource
 
@@ -23,6 +21,12 @@ internal class WinUIDirect3DRenderer(
     private var isSwapChainInitialized = false
     private var swapChainScale = Float.NaN
     private var transparent = true
+    private var requestedFormat = WinUISurfaceColorFormat.SRGB_8888
+    var activeColorFormat: WinUISurfaceColorFormat? = null
+        private set
+
+    fun isHdrOutputSupported() = device != WinUINullPointer && bridge.isHdrOutputSupported(device)
+
     private var lastWidth = 0
     private var lastHeight = 0
     private var isDisposed = false
@@ -54,11 +58,12 @@ internal class WinUIDirect3DRenderer(
         if (shared?.lost == true || bridge.isDeviceLost(device)) {
             throw WinUIRenderException("D3D12 device lost")
         }
-        if (isSwapChainInitialized && transparent != layer.transparency) {
+        if (isSwapChainInitialized && (transparent != layer.transparency || requestedFormat != layer.colorFormat)) {
             disposeSurfaces()
             finishGpuWork()
             bridge.releaseBufferResources(device)
             binding.unbind()
+            activeColorFormat = null
             isSwapChainInitialized = false
         }
         var swapChainCreated = false
@@ -159,13 +164,23 @@ internal class WinUIDirect3DRenderer(
 
     private fun initializeSwapChain(width: Int, height: Int) {
         transparent = layer.transparency
-        val surface = bridge.initSwapChain(device, width, height, binding.pointer, isUwpCompositor, transparent)
+        requestedFormat = layer.colorFormat
+        val (format, surface) = negotiateWinUIFormat(requestedFormat, { bridge.isDeviceLost(device) }) { candidate ->
+            if (candidate == WinUISurfaceColorFormat.SRGB_8888) {
+                bridge.initSwapChain(device, width, height, binding.pointer, isUwpCompositor, transparent)
+            } else if (bridge.createSwapChain(device, width, height, transparent, candidate.dxgi)) {
+                bridge.compositionSurface(device, binding.pointer, isUwpCompositor)
+            } else {
+                0L
+            }
+        }
         if (surface == 0L) throw WinUIRenderException(bridge.failureMessage("Failed to create composition surface."))
         binding.bind(surface, transparent)
         try {
             createContext()
-            createSurfaces(width, height)
+            createSurfaces(width, height, format)
             if (interop == null) bridge.initFence(device)
+            activeColorFormat = format
             isSwapChainInitialized = true
         } catch (failure: Throwable) {
             disposeSurfaces()
@@ -179,7 +194,11 @@ internal class WinUIDirect3DRenderer(
     val direct3DInterop: WinUIDirect3DInterop?
         get() = interop?.takeIf { it.isValid }
 
-    private fun createSurfaces(width: Int, height: Int) {
+    private fun createSurfaces(
+        width: Int,
+        height: Int,
+        format: WinUISurfaceColorFormat = checkNotNull(activeColorFormat),
+    ) {
         val context = context ?: return
         try {
             for (index in 0 until bufferCount) {
@@ -187,7 +206,7 @@ internal class WinUIDirect3DRenderer(
                     width = width,
                     height = height,
                     texturePtr = bridge.getBufferResourcePtr(device, index),
-                    format = DXGI_FORMAT_R8G8B8A8_UNORM,
+                    format = format.dxgi,
                     sampleCnt = 1,
                     levelCnt = 1,
                 )
@@ -196,9 +215,9 @@ internal class WinUIDirect3DRenderer(
                     context = context,
                     rt = renderTarget,
                     origin = SurfaceOrigin.TOP_LEFT,
-                    colorFormat = SurfaceColorFormat.RGBA_8888,
-                    colorSpace = ColorSpace.sRGB,
-                )
+                    colorFormat = format.skia,
+                    colorSpace = format.colorSpace,
+                ) ?: throw WinUIRenderException("Cannot wrap the $format swap chain in a Skia surface.")
             }
         } catch (throwable: Throwable) {
             disposeSurfaces()
@@ -252,6 +271,7 @@ internal class WinUIDirect3DRenderer(
     }
 
     private fun resetDevice() {
+        activeColorFormat = null
         if (device == WinUINullPointer) {
             isSwapChainInitialized = false
             lastWidth = 0
@@ -278,10 +298,6 @@ internal class WinUIDirect3DRenderer(
         isSwapChainInitialized = false
         lastWidth = 0
         lastHeight = 0
-    }
-
-    private companion object {
-        private const val DXGI_FORMAT_R8G8B8A8_UNORM = 28
     }
 }
 

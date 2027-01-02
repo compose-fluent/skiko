@@ -326,6 +326,7 @@ extensions.configure<KotlinMultiplatformExtension>("kotlin") {
         generateVersion(OS.Windows, Arch.X64, winuiSkikoProperties)
     }
     if (winuiMingwEnabled.get()) {
+        // Kotlin 2.4 has no mingwArm64 target. Windows ARM64 runtime tasks are JVM-only.
         mingwX64("winuiMingw") {
             binaries {
                 sharedLib {

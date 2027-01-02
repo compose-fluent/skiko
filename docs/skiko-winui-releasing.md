@@ -19,7 +19,7 @@ The Skia package is `m153-e63f5d6129`. Both `winui-jvm` and `winui-mingw`
 retain the shared rendering, input, accessibility, and D3D12 contracts.
 Skottie follows upstream's separate module layout and is not linked into the
 WinUI core runtime. Separate WinUI Skottie/Graphite publications are outside
-this five-artifact release.
+this release.
 
 Kotlin 2.4 and JDK 25 remain required by kotlin-winrt 0.1.0. The WinUI Kotlin
 language/API levels remain 2.3/2.2. These tooling requirements are separate
@@ -53,9 +53,22 @@ Both `winui-jvm` and `winui-mingw` share this release identity. The Maven group 
 | --- | --- |
 | `skiko-winui` | Multiplatform entry point |
 | `skiko-winui-jvm` | `winui-jvm` API and WinUI integration |
-| `skiko-winui-windows` | JVM Windows native runtime |
+| `skiko-winui-windows` | Default x64 JVM Windows native runtime |
+| `skiko-winui-runtime-windows-arm64` | ARM64 JVM Windows native runtime and JNI helper |
 | `skiko-winui-mingw` | `winui-mingw` / `mingwX64` KLIB |
 | `skiko-winui-mingw-runtime` | MinGW runtime assets |
+
+For an ARM64 JVM, add `runtimeOnly("io.github.compose-fluent:skiko-winui-runtime-windows-arm64:$version")`
+alongside the matching JVM API. The existing x64 dependency can be excluded.
+The JVM selects the helper and Skiko DLL by JVM architecture, including under emulation.
+Kotlin 2.4 has no `mingwArm64` target, so `winui-mingw` remains `mingwX64` only.
+
+The Windows release workflow sets `-Pskiko.winui.publishArm64=true` for aggregate
+publication. Use the same flag for local release bundles. Ordinary x64 builds need
+no ARM tools. To build only the additional runtime, run
+`:skiko:skikoWinuiWindowsArm64RuntimeJar` with the usual WinUI build options,
+JDK 25, Windows SDK and MSVC ARM64 tools. It uses `unzipSkiaReleaseWindowsArm64`
+or `-Pskiko.winui.windowsArm64SkiaDir=<extracted package>`.
 
 The formal release uses **kotlin-winrt `0.1.0`**, now available from Maven Central.
 Both `kotlinWinRT.release.version` and root `kotlinWinRT.version` select `0.1.0`.
@@ -188,7 +201,7 @@ assemble the signed Central bundle. It rejects unsigned artifacts, a dirty
 checkout, or dependencies on the unpublished toolkit SNAPSHOT. The Gradle release
 publication tasks also require the pinned upstream commit to be present in HEAD.
 
-The bundle command selects only the configured version of the five publications
+The bundle command selects only the configured version of the six publications
 from `skiko/build/repo`, checks their POM identity and signatures' presence, and
 calculates the required MD5/SHA-1 checksums. It excludes other versions and Maven
 repository metadata. Central Portal performs the signature and component

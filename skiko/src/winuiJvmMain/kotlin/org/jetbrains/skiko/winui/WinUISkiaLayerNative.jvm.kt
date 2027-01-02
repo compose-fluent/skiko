@@ -1,6 +1,7 @@
 package org.jetbrains.skiko.winui
 
 import org.jetbrains.skia.impl.Library
+import org.jetbrains.skiko.jvmArch
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -28,7 +29,7 @@ internal object WinUINativeLibrary {
     }
 
     private fun loadFromResource(): Boolean {
-        val resource = WinUINativeLibrary::class.java.getResourceAsStream(NATIVE_LIBRARY_RESOURCE)
+        val resource = WinUINativeLibrary::class.java.getResourceAsStream(resourcePath(System.getProperty("os.arch")))
             ?: return false
         resource.use { input ->
             val bytes = input.readBytes()
@@ -58,8 +59,8 @@ internal object WinUINativeLibrary {
 
     private const val NATIVE_LIBRARY_NAME = "skiko-winui"
     private const val NATIVE_LIBRARY_FILE = "$NATIVE_LIBRARY_NAME.dll"
-    private const val NATIVE_LIBRARY_RESOURCE =
-        "/org/jetbrains/skiko/winui/native/windows-x64/$NATIVE_LIBRARY_FILE"
+    internal fun resourcePath(arch: String) =
+        "/org/jetbrains/skiko/winui/native/windows-${jvmArch(arch).id}/$NATIVE_LIBRARY_FILE"
 }
 
 internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
@@ -95,6 +96,18 @@ internal object WinUISkiaLayerNative : WinUIDirect3DRenderBridge {
     override external fun getDevicePtr(device: WinUINativePointer): WinUINativePointer
 
     override external fun getQueuePtr(device: WinUINativePointer): WinUINativePointer
+
+    override external fun createSwapChain(
+        device: WinUINativePointer,
+        width: Int,
+        height: Int,
+        transparent: Boolean,
+        format: Int,
+    ): Boolean
+
+    override external fun compositionSurface(device: WinUINativePointer, interop: WinUINativePointer, uwp: Boolean): Long
+
+    override external fun isHdrOutputSupported(device: WinUINativePointer): Boolean
 
     override external fun initSwapChain(
         device: WinUINativePointer,

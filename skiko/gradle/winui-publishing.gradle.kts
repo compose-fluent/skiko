@@ -10,6 +10,7 @@ import org.gradle.plugins.signing.SigningExtension
 plugins.apply("signing")
 
 val uwp = providers.gradleProperty("skiko.winui.uwp").orNull == "true"
+val publishArm64 = !uwp && providers.gradleProperty("skiko.winui.publishArm64").orNull == "true"
 val artifactBase = if (uwp) "skiko-uwp" else "skiko-winui"
 val frameworkName = if (uwp) "UWP" else "WinUI"
 
@@ -196,35 +197,39 @@ extensions.configure<PublishingExtension>("publishing") {
                 }
             }
         }
-        if (!uwp) create("skikoWinuiWindowsRuntime", MavenPublication::class.java) {
-            groupId = skikoWinuiGroup.get()
-            artifactId = "${artifactBase}-windows"
-            version = skikoVersion.get()
-            artifact(tasks.named<Jar>("skikoWinuiWindowsRuntimeJar"))
-            artifact(tasks.named("skikoWinuiWindowsRuntimeSourcesJar"))
-            artifact(tasks.named("skikoWinuiWindowsRuntimeJavadocJar"))
-            pom {
-                configureUpstreamIdentity()
-                name.set("Skiko $frameworkName Windows Runtime")
-                description.set("Windows native runtime for the AWT-free Skiko $frameworkName backend")
-                url.set("https://github.com/compose-fluent/skiko")
-                licenses {
-                    license {
-                        name.set("Apache License, Version 2.0")
-                        url.set("https://www.apache.org/licenses/LICENSE-2.0")
-                    }
-                }
-                developers {
-                    developer {
-                        id.set("composefluent")
-                        name.set("Compose Fluent")
-                        url.set("https://github.com/compose-fluent")
-                    }
-                }
-                scm {
+        if (!uwp) for (arch in listOf("X64", "Arm64")) {
+            val publication = if (arch == "X64") "skikoWinuiWindowsRuntime" else "skikoWinuiWindowsArm64Runtime"
+            val runtimeArtifact = if (arch == "X64") "${artifactBase}-windows" else "${artifactBase}-runtime-windows-arm64"
+            create(publication, MavenPublication::class.java) {
+                groupId = skikoWinuiGroup.get()
+                artifactId = runtimeArtifact
+                version = skikoVersion.get()
+                artifact(tasks.named<Jar>("${publication}Jar"))
+                artifact(tasks.named("skikoWinuiWindowsRuntimeSourcesJar"))
+                artifact(tasks.named("skikoWinuiWindowsRuntimeJavadocJar"))
+                pom {
+                    configureUpstreamIdentity()
+                    name.set("Skiko $frameworkName Windows $arch Runtime")
+                    description.set("Windows native runtime for the AWT-free Skiko $frameworkName backend")
                     url.set("https://github.com/compose-fluent/skiko")
-                    connection.set("scm:git:git://github.com/compose-fluent/skiko.git")
-                    developerConnection.set("scm:git:ssh://git@github.com/compose-fluent/skiko.git")
+                    licenses {
+                        license {
+                            name.set("Apache License, Version 2.0")
+                            url.set("https://www.apache.org/licenses/LICENSE-2.0")
+                        }
+                    }
+                    developers {
+                        developer {
+                            id.set("composefluent")
+                            name.set("Compose Fluent")
+                            url.set("https://github.com/compose-fluent")
+                        }
+                    }
+                    scm {
+                        url.set("https://github.com/compose-fluent/skiko")
+                        connection.set("scm:git:git://github.com/compose-fluent/skiko.git")
+                        developerConnection.set("scm:git:ssh://git@github.com/compose-fluent/skiko.git")
+                    }
                 }
             }
         }
@@ -305,6 +310,7 @@ tasks.register("publishSkikoWinuiToMavenLocal") {
         "publishWinuiJvmPublicationToMavenLocal",
         "publishSkikoWinuiWindowsRuntimePublicationToMavenLocal",
     )
+    if (publishArm64) publicationTasks += "publishSkikoWinuiWindowsArm64RuntimePublicationToMavenLocal"
     if (winuiMingwEnabled.get()) {
         publicationTasks += "publishWinuiMingwPublicationToMavenLocal"
         publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToMavenLocal"
@@ -320,6 +326,7 @@ tasks.register("publishSkikoWinuiToBuildRepo") {
         "publishWinuiJvmPublicationToBuildRepoRepository",
         "publishSkikoWinuiWindowsRuntimePublicationToBuildRepoRepository",
     )
+    if (publishArm64) publicationTasks += "publishSkikoWinuiWindowsArm64RuntimePublicationToBuildRepoRepository"
     if (winuiMingwEnabled.get()) {
         publicationTasks += "publishWinuiMingwPublicationToBuildRepoRepository"
         publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToBuildRepoRepository"
@@ -335,6 +342,7 @@ tasks.register("publishSkikoWinuiToMavenCentral") {
         "publishWinuiJvmPublicationToMavenCentralRepository",
         "publishSkikoWinuiWindowsRuntimePublicationToMavenCentralRepository",
     )
+    if (publishArm64) publicationTasks += "publishSkikoWinuiWindowsArm64RuntimePublicationToMavenCentralRepository"
     if (winuiMingwEnabled.get()) {
         publicationTasks += "publishWinuiMingwPublicationToMavenCentralRepository"
         publicationTasks += "publishSkikoWinuiMingwRuntimePublicationToMavenCentralRepository"

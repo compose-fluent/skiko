@@ -290,6 +290,7 @@ private class SmokeSession(
             return listOf(sprite, brush, checkNotNull(brush.surface) as IWinRTObject)
         }
         var initialObjects = emptyList<IWinRTObject>()
+        var beforeRemoval: WinUISurfaceColorFormat? = null
         var removed: WinUIDirect3DInterop? = null
         var stage = 0
         var pacedVersion = 0L
@@ -327,12 +328,24 @@ private class SmokeSession(
                             val current = checkNotNull(skiaLayer.direct3DInterop)
                             val previous = removed
                             if (previous == null) {
+                                if (skiaLayer.colorFormat != WinUISurfaceColorFormat.SCRGB_F16) {
+                                    check(skiaLayer.activeColorFormat == WinUISurfaceColorFormat.SRGB_8888)
+                                    pacedVersion = skiaLayer.renderDiagnostics.renderVersion
+                                    skiaLayer.colorFormat = WinUISurfaceColorFormat.SCRGB_F16
+                                    return@tickHandler
+                                }
+                                if (skiaLayer.renderDiagnostics.renderVersion == pacedVersion) return@tickHandler
+                                beforeRemoval = checkNotNull(skiaLayer.activeColorFormat)
+                                check(beforeRemoval == WinUISurfaceColorFormat.SCRGB_F16)
                                 removed = current
                                 removeTestDevice(current.devicePtr)
                                 skiaLayer.needRender(throttledToVsync = false)
                                 return@tickHandler
                             }
                             if (previous === current) return@tickHandler
+                            check(skiaLayer.colorFormat == WinUISurfaceColorFormat.SCRGB_F16)
+                            check(skiaLayer.activeColorFormat == beforeRemoval)
+                            skiaLayer.isHdrOutputSupported()
                             check(!previous.isValid && previous.directContext.isClosed)
                             check(current.isValid && current.directContext !== previous.directContext)
                             println("skiko-winui-smoke: recovered removed D3D12 device")
@@ -390,7 +403,27 @@ private class SmokeSession(
                             skiaLayer.transparency = true
                             stage = 10
                         } else {
-                            skiaLayer.needRender(throttledToVsync = true)
+                            val layer = skiaLayer as WinUISkiaLayer
+                            layer.colorFormat = if (layer.colorFormat == WinUISurfaceColorFormat.SCRGB_F16) {
+                                WinUISurfaceColorFormat.SRGB_8888
+                            } else {
+                                WinUISurfaceColorFormat.SCRGB_F16
+                            }
+                            stage = 11
+                        }
+                    }
+                    11 -> {
+                        val layer = skiaLayer as WinUISkiaLayer
+                        val diagnostics = layer.renderDiagnostics
+                        if (diagnostics.renderVersion == pacedVersion) return@tickHandler
+                        check(diagnostics.lastPlatformResult?.swapChainCreated == true)
+                        check(layer.activeColorFormat == layer.colorFormat)
+                        println("skiko-winui-smoke: active format ${layer.activeColorFormat}")
+                        pacedVersion = diagnostics.renderVersion
+                        if (layer.colorFormat == WinUISurfaceColorFormat.SCRGB_F16) {
+                            layer.colorFormat = WinUISurfaceColorFormat.SRGB_8888
+                        } else {
+                            layer.needRender(throttledToVsync = true)
                             stage = 4
                         }
                     }
