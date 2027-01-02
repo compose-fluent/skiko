@@ -17,6 +17,18 @@ internal interface WinUIDirect3DRenderBridge {
     fun getAdapterPtr(device: WinUINativePointer): WinUINativePointer
     fun getDevicePtr(device: WinUINativePointer): WinUINativePointer
     fun getQueuePtr(device: WinUINativePointer): WinUINativePointer
+    fun createSwapChain(
+        device: WinUINativePointer,
+        width: Int,
+        height: Int,
+        transparent: Boolean,
+        format: Int,
+    ): Boolean
+
+    fun compositionSurface(device: WinUINativePointer, interop: WinUINativePointer, uwp: Boolean): Long
+
+    fun isHdrOutputSupported(device: WinUINativePointer): Boolean
+
     fun initSwapChain(
         device: WinUINativePointer,
         width: Int,

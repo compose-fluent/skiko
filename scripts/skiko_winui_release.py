@@ -29,7 +29,12 @@ CENTRAL = "https://central.sonatype.com/api/v1/publisher"
 GROUP = "io.github.compose-fluent"
 ROOTS = ("skiko-winui", "skiko-uwp")
 KMP_ARTIFACTS = tuple(root + suffix for root in ROOTS for suffix in ("", "-jvm", "-mingw"))
-ARTIFACTS = KMP_ARTIFACTS + ("skiko-winui-windows", "skiko-winui-mingw-runtime", "skiko-uwp-mingw-runtime")
+ARTIFACTS = KMP_ARTIFACTS + (
+    "skiko-winui-windows",
+    "skiko-winui-runtime-windows-arm64",
+    "skiko-winui-mingw-runtime",
+    "skiko-uwp-mingw-runtime",
+)
 
 
 def framework_root(artifact):
@@ -39,6 +44,7 @@ def framework_root(artifact):
 def check_framework(artifact, dependency):
     if dependency in ARTIFACTS and framework_root(artifact) != framework_root(dependency):
         raise ReleaseError(f"{artifact} references another XAML framework: {dependency}")
+
 
 
 HASH_SUFFIXES = (".md5", ".sha1", ".sha256", ".sha512")

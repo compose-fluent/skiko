@@ -202,8 +202,10 @@ class ReleaseTests(unittest.TestCase):
 
     def test_uwp_requires_native_runtime_and_has_no_desktop_runtime(self):
         self.make_publications()
-        self.assertEqual(len(release_tool.ARTIFACTS), 9)
+        self.assertEqual(len(release_tool.ARTIFACTS), 10)
+        self.assertIn("skiko-winui-runtime-windows-arm64", release_tool.ARTIFACTS)
         self.assertNotIn("skiko-uwp-windows", release_tool.ARTIFACTS)
+        self.assertNotIn("skiko-uwp-runtime-windows-arm64", release_tool.ARTIFACTS)
         next(self.artifact_directory("skiko-uwp-mingw-runtime").glob("*.pom")).unlink()
         with self.assertRaisesRegex(release_tool.ReleaseError, "Missing POM"):
             self.bundle()

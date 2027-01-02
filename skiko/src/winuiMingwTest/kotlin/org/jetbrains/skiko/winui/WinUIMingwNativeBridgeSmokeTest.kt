@@ -8,6 +8,18 @@ import kotlin.test.assertTrue
 
 class WinUIMingwNativeBridgeSmokeTest {
     @Test
+    fun compositionColorsOnDefaultAdapter() {
+        prepareWinUIDirect3DRenderBridge()
+        verifyCompositionColors(0)
+    }
+
+    @Test
+    fun compositionColorsOnWarp() {
+        prepareWinUIDirect3DRenderBridge()
+        verifyCompositionColors(WINUI_WARP_ADAPTER)
+    }
+
+    @Test
     fun lockIsReentrantAndReleasesAfterExceptions() {
         val lock = WinUILock()
         assertFailsWith<IllegalStateException> {

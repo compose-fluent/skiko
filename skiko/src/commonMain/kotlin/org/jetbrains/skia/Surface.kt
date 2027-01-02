@@ -282,7 +282,9 @@ class Surface : RefCnt {
                         getPtr(context),
                         getPtr(rt),
                         origin.ordinal,
-                        colorFormat.ordinal,
+                        // Native WrapBackendRenderTarget expects SkColorType. The shorter
+                        // SurfaceColorFormat enum omits formats preceding RGBA_F16.
+                        if (colorFormat == SurfaceColorFormat.RGBA_F16) ColorType.RGBA_F16.ordinal else colorFormat.ordinal,
                         getPtr(colorSpace),
                         toInterop(surfaceProps?.packToIntArray())
                     )

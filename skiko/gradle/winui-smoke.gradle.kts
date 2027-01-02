@@ -2,8 +2,13 @@ import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.tasks.Jar
 
+val jvmRuntimeJarTask = when (System.getProperty("os.arch").lowercase()) {
+    "aarch64", "arm64" -> "skikoWinuiWindowsArm64RuntimeJar"
+    else -> "skikoWinuiWindowsRuntimeJar"
+}
+
 fun JavaExec.configureWinuiJvmSmokeClasspath() {
-    val builtWindowsRuntimeJar = tasks.named<Jar>("skikoWinuiWindowsRuntimeJar")
+    val builtWindowsRuntimeJar = tasks.named<Jar>(jvmRuntimeJarTask)
     val windowsRuntimeJar = providers.gradleProperty("skiko.winui.windowsRuntimeJar")
         .map { layout.projectDirectory.file(it) }
         .orElse(builtWindowsRuntimeJar.flatMap { it.archiveFile })
@@ -44,7 +49,7 @@ fun JavaExec.dependsOnWinuiJvmSmokeInputs() {
         "winuiJvmTestProcessResources",
     )
     if (!providers.gradleProperty("skiko.winui.windowsRuntimeJar").isPresent) {
-        dependsOn(tasks.named("skikoWinuiWindowsRuntimeJar"))
+        dependsOn(tasks.named(jvmRuntimeJarTask))
     }
 }
 
@@ -53,7 +58,7 @@ val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCa
 tasks.named<Test>("winuiJvmTest") {
     failOnNoDiscoveredTests.set(false)
     jvmArgs("--enable-native-access=ALL-UNNAMED")
-    val windowsRuntimeJar = tasks.named<Jar>("skikoWinuiWindowsRuntimeJar")
+    val windowsRuntimeJar = tasks.named<Jar>(jvmRuntimeJarTask)
     dependsOn(windowsRuntimeJar)
     classpath += files(windowsRuntimeJar.flatMap { it.archiveFile })
 }

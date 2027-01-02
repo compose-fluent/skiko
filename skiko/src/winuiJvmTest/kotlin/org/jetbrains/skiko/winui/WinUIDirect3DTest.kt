@@ -18,6 +18,48 @@ import kotlin.test.assertTrue
 
 class WinUIDirect3DTest {
     @Test
+    fun rejectedColorSpaceFallsBackButDeviceRemovalRetriesScRgb() {
+        val requested = WinUISurfaceColorFormat.SCRGB_F16
+        val standard = WinUISurfaceColorFormat.SRGB_8888
+        val fallback = negotiateWinUIFormat(requested, { false }) { if (it == standard) 1L else 0L }
+        assertEquals(standard to 1L, fallback)
+
+        var lost = true
+        val attempts = mutableListOf<WinUISurfaceColorFormat>()
+        val recovered = recoverDeviceLoss({ lost }, { lost = false }) {
+            negotiateWinUIFormat(requested, { lost }) {
+                attempts += it
+                if (lost) 0L else 2L
+            }.also { if (it.second == 0L) throw WinUIRenderException("removed") }
+        }
+        assertEquals(requested to 2L, recovered)
+        assertEquals(listOf(requested, requested), attempts)
+    }
+
+    @Test
+    fun resolvesNativeResourcesForWindowsJvmArchitectures() {
+        val root = "/org/jetbrains/skiko/winui/native"
+        for (alias in listOf("x64", "amd64", "x86_64")) {
+            assertEquals("$root/windows-x64/skiko-winui.dll", WinUINativeLibrary.resourcePath(alias))
+        }
+        for (alias in listOf("aarch64", "arm64")) {
+            assertEquals("$root/windows-arm64/skiko-winui.dll", WinUINativeLibrary.resourcePath(alias))
+        }
+    }
+
+    @Test
+    fun compositionColorsOnDefaultAdapter() {
+        prepareWinUIDirect3DRenderBridge()
+        verifyCompositionColors(0)
+    }
+
+    @Test
+    fun compositionColorsOnWarp() {
+        prepareWinUIDirect3DRenderBridge()
+        verifyCompositionColors(WINUI_WARP_ADAPTER)
+    }
+
+    @Test
     fun forcedWarpRendersPixelsAndReportsRemoval() {
         WinUISkiaLayerNative.ensureLoaded()
         val bridge = winuiDirect3DRenderBridge()

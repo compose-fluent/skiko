@@ -39,7 +39,8 @@ Both `winui-jvm` and `winui-mingw` share this release identity. The Maven group 
 | --- | --- |
 | `skiko-winui` | Multiplatform entry point |
 | `skiko-winui-jvm` | `winui-jvm` API and WinUI integration |
-| `skiko-winui-windows` | JVM Windows native runtime |
+| `skiko-winui-windows` | Default x64 JVM Windows native runtime |
+| `skiko-winui-runtime-windows-arm64` | ARM64 JVM Windows native runtime and JNI helper |
 | `skiko-winui-mingw` | `winui-mingw` / `mingwX64` KLIB |
 | `skiko-winui-mingw-runtime` | MinGW runtime assets |
 | `skiko-uwp` | Alternative KMP entry point for Windows.UI.Xaml |
@@ -52,6 +53,18 @@ the frameworks, JVM runtime jars or DLLs. Using two Gradle invocations isolates
 the toolkit's per-project XAML selection and the output directories. The UWP
 build uses `skiko/build/uwp`. Both invocations publish to `skiko/build/repo`.
 The version and the stable Kotlin/WinRT dependency must match in both builds.
+
+For an ARM64 JVM, add `runtimeOnly("io.github.compose-fluent:skiko-winui-runtime-windows-arm64:$version")`
+alongside the matching JVM API. The existing x64 dependency can be excluded.
+The JVM selects the helper and Skiko DLL by JVM architecture, including under emulation.
+Kotlin 2.4 has no `mingwArm64` target, so `winui-mingw` remains `mingwX64` only.
+
+The Windows release workflow sets `-Pskiko.winui.publishArm64=true` for WinUI 3 aggregate
+publication. Use the same flag for local release bundles. Ordinary x64 builds need
+no ARM tools. To build only the additional runtime, run
+`:skiko:skikoWinuiWindowsArm64RuntimeJar` with the usual WinUI build options,
+JDK 25, Windows SDK and MSVC ARM64 tools. It uses `unzipSkiaReleaseWindowsArm64`
+or `-Pskiko.winui.windowsArm64SkiaDir=<extracted package>`.
 
 The upstream tag/SHA fixes the source being integrated. The final fork commit
 and artifact hashes in `release-manifest.json` identify exactly what was built.
@@ -122,7 +135,7 @@ assemble the signed Central bundle. It rejects unsigned artifacts, a dirty
 checkout, or dependencies on the unpublished toolkit SNAPSHOT. The Gradle release
 publication tasks also require the pinned upstream commit to be present in HEAD.
 
-The bundle command selects only the configured version of the nine publications
+The bundle command selects only the configured version of the ten publications
 from `skiko/build/repo`. It checks POM identity, signature presence in formal
 builds, framework-specific metadata redirects and UWP runtime contents. The
 two DLLs and ICU data must each have a matching SHA-256 sidecar. The tool

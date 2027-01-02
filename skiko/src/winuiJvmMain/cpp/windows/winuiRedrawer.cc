@@ -431,6 +431,7 @@ namespace {
         UINT width,
         UINT height,
         bool transparent,
+        DXGI_FORMAT format,
         IDXGISwapChain1 **swapChain1
     ) {
         Microsoft::WRL::ComPtr<IDXGIFactory4> swapChainFactory4;
@@ -441,7 +442,7 @@ namespace {
         DXGI_SWAP_CHAIN_DESC1 swapChainDesc = {};
         swapChainDesc.Width = width;
         swapChainDesc.Height = height;
-        swapChainDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        swapChainDesc.Format = format;
         swapChainDesc.SampleDesc.Count = 1;
         swapChainDesc.SampleDesc.Quality = 0;
         swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -489,6 +490,9 @@ extern "C" {
     void *skiko_winui_getQueuePtr(void *devicePtr);
     int64_t skiko_winui_initSwapChain(void *devicePtr, int32_t width, int32_t height,
                                       void *interop, bool uwp, bool transparent);
+    bool skiko_winui_createSwapChain(void *, int32_t, int32_t, bool, int32_t);
+    int64_t skiko_winui_compositionSurface(void *, void *, bool);
+    bool skiko_winui_isHdrOutputSupported(void *);
     bool skiko_winui_initFence(void *devicePtr);
     void *skiko_winui_getBufferResourcePtr(void *devicePtr, int32_t index);
     void skiko_winui_releaseBufferResources(void *devicePtr);
@@ -566,6 +570,24 @@ extern "C" {
         jlong devicePtr
     ) {
         return toJavaPointer(skiko_winui_getQueuePtr(fromJavaPointer<void *>(devicePtr)));
+    }
+
+    JNIEXPORT jboolean JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_createSwapChain(
+        JNIEnv *, jobject, jlong device, jint width, jint height, jboolean transparent, jint format
+    ) {
+        return skiko_winui_createSwapChain(fromJavaPointer<void *>(device), width, height, transparent, format);
+    }
+
+    JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_compositionSurface(
+        JNIEnv *, jobject, jlong device, jlong interop, jboolean uwp
+    ) {
+        return skiko_winui_compositionSurface(fromJavaPointer<void *>(device), fromJavaPointer<void *>(interop), uwp);
+    }
+
+    JNIEXPORT jboolean JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_isHdrOutputSupported(
+        JNIEnv *, jobject, jlong device
+    ) {
+        return skiko_winui_isHdrOutputSupported(fromJavaPointer<void *>(device));
     }
 
     JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_winui_WinUISkiaLayerNative_initSwapChain(
@@ -826,36 +848,67 @@ extern "C" {
         return toNativePointer(device->queue.Get());
     }
 
-    int64_t skiko_winui_initSwapChain(void *devicePtr, int32_t width, int32_t height,
-                                      void *interop, bool uwp, bool transparent) {
+    bool skiko_winui_isHdrOutputSupported(void *devicePtr) {
+        auto *device = static_cast<WinUIDirectXDevice *>(devicePtr);
+        if (!device || !isHardware(device->adapter.Get())) return false;
+        for (UINT index = 0; ; ++index) {
+            Microsoft::WRL::ComPtr<IDXGIOutput> output;
+            if (FAILED(device->adapter->EnumOutputs(index, &output))) return false;
+            Microsoft::WRL::ComPtr<IDXGIOutput6> output6;
+            DXGI_OUTPUT_DESC1 desc = {};
+            if (SUCCEEDED(output->QueryInterface(IID_PPV_ARGS(&output6))) &&
+                SUCCEEDED(output6->GetDesc1(&desc)) && desc.AttachedToDesktop &&
+                desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) return true;
+        }
+    }
+
+    bool skiko_winui_createSwapChain(void *devicePtr, int32_t width, int32_t height,
+                                     bool transparent, int32_t dxgiFormat) {
+        const auto format = static_cast<DXGI_FORMAT>(dxgiFormat);
         clearLastError();
         WinUIDirectXDevice *device = fromNativePointer<WinUIDirectXDevice *>(devicePtr);
         device->swapChain.Reset();
         Microsoft::WRL::ComPtr<IDXGISwapChain1> swapChain1;
-        if (!createSwapChainForComposition(device, static_cast<UINT>(width), static_cast<UINT>(height), transparent, &swapChain1)) {
+        if (!createSwapChainForComposition(device, static_cast<UINT>(width), static_cast<UINT>(height), transparent, format, &swapChain1)) {
 #ifdef SKIKO_WINUI_MINGW
             setLastErrorMessage(__FUNCTION__, "CreateSwapChainForComposition");
 #endif
-            return 0;
+            return false;
         }
 #ifdef SKIKO_WINUI_MINGW
         IDXGISwapChain3 *swapChain3Raw = nullptr;
         HRESULT queryResult = querySwapChain3Raw(swapChain1.Get(), &swapChain3Raw);
         if (FAILED(queryResult)) {
             setLastErrorMessage(__FUNCTION__, "QueryInterface(IDXGISwapChain3)", queryResult);
-            return 0;
+            return false;
         }
         device->swapChain.Attach(swapChain3Raw);
 #else
         if (FAILED(querySwapChain3(swapChain1.Get(), &device->swapChain))) {
-            return 0;
+            return false;
         }
 #endif
+        if (format != DXGI_FORMAT_R8G8B8A8_UNORM) {
+            const auto space = format == DXGI_FORMAT_R16G16B16A16_FLOAT
+                ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+            UINT support = 0;
+            if (!device->checkDevice(device->swapChain->CheckColorSpaceSupport(space, &support)) ||
+                !(support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) ||
+                !device->checkDevice(device->swapChain->SetColorSpace1(space))) {
+                device->swapChain.Reset();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    int64_t skiko_winui_compositionSurface(void *devicePtr, void *interop, bool uwp) {
+        auto *device = static_cast<WinUIDirectXDevice *>(devicePtr);
         // Transfer the single owned COM result to the Kotlin projection.
         IUnknown *surface = nullptr;
         HRESULT hr = uwp
-            ? static_cast<UwpCompositorInterop *>(interop)->CreateCompositionSurfaceForSwapChain(swapChain1.Get(), &surface)
-            : static_cast<WinUICompositorSwapChainInterop *>(interop)->CreateCompositionSurfaceForSwapChain(swapChain1.Get(), &surface);
+            ? static_cast<UwpCompositorInterop *>(interop)->CreateCompositionSurfaceForSwapChain(device->swapChain.Get(), &surface)
+            : static_cast<WinUICompositorSwapChainInterop *>(interop)->CreateCompositionSurfaceForSwapChain(device->swapChain.Get(), &surface);
         if (FAILED(hr)) {
 #ifdef SKIKO_WINUI_MINGW
             setLastErrorMessage(__FUNCTION__, "CreateCompositionSurfaceForSwapChain", hr);
@@ -864,6 +917,12 @@ extern "C" {
             return 0;
         }
         return reinterpret_cast<int64_t>(surface);
+    }
+
+    int64_t skiko_winui_initSwapChain(void *devicePtr, int32_t width, int32_t height,
+                                      void *interop, bool uwp, bool transparent) {
+        if (!skiko_winui_createSwapChain(devicePtr, width, height, transparent, DXGI_FORMAT_R8G8B8A8_UNORM)) return 0;
+        return skiko_winui_compositionSurface(devicePtr, interop, uwp);
     }
 
     bool skiko_winui_initFence(void *devicePtr) {
@@ -964,7 +1023,7 @@ extern "C" {
             WinUIBuffersCount,
             width,
             height,
-            DXGI_FORMAT_R8G8B8A8_UNORM,
+            DXGI_FORMAT_UNKNOWN, // Preserve the negotiated format.
             0
         );
 #ifdef SKIKO_WINUI_MINGW
